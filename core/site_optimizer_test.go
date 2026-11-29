@@ -1194,7 +1194,7 @@ func TestBatterySocGoalSlots(t *testing.T) {
 		time.Date(2025, 1, 2, 21, 0, 0, 0, loc),
 	}
 
-	assert.Equal(t, []float32{0, 0, 2000, 0, 0, 2000}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 2000))
+	assert.Equal(t, []float32{0, 2000, 0, 0, 2000, 0}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 2000))
 }
 
 func TestBatterySocGoalSlotsRollsToNextDay(t *testing.T) {
@@ -1206,7 +1206,7 @@ func TestBatterySocGoalSlotsRollsToNextDay(t *testing.T) {
 		time.Date(2025, 1, 2, 21, 15, 0, 0, loc),
 	}
 
-	assert.Equal(t, []float32{0, 0, 1500}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 1500))
+	assert.Equal(t, []float32{0, 1500, 0}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 1500))
 }
 
 func TestBatterySocGoalSlotsTimezone(t *testing.T) {
@@ -1218,7 +1218,7 @@ func TestBatterySocGoalSlotsTimezone(t *testing.T) {
 		time.Date(2025, 1, 2, 4, 15, 0, 0, time.UTC),
 	}
 
-	assert.Equal(t, []float32{0, 2500, 0}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 2500))
+	assert.Equal(t, []float32{2500, 0, 0}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 2500))
 }
 
 // TestBatterySocGoalSlotsWeekdays only marks days whose weekday is selected.
@@ -1236,7 +1236,7 @@ func TestBatterySocGoalSlotsWeekdays(t *testing.T) {
 	}
 
 	// Wednesday only: Jan 2 (Thursday) is skipped
-	assert.Equal(t, []float32{0, 0, 2000, 0, 0, 0}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, []int{3}, 2000))
+	assert.Equal(t, []float32{0, 2000, 0, 0, 0, 0}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, []int{3}, 2000))
 }
 
 // TestBatterySocGoalSlotsMerge accumulates two goals into one reserve array; the
@@ -1254,12 +1254,13 @@ func TestBatterySocGoalSlotsMerge(t *testing.T) {
 	}
 
 	sgoal := batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 2000)
+	// Jan 2 has no slot ending at 20:45, its goal falls into the next one
 	sgoal = batterySocGoalSlots(sgoal, timestamps, loc, 20, 45, allWeekdays, 1500)
-	assert.Equal(t, []float32{0, 1500, 2000, 0, 1500, 2000}, sgoal)
+	assert.Equal(t, []float32{1500, 2000, 0, 0, 2000, 0}, sgoal)
 
 	// overlap on the same 21:00 slots: the higher reserve wins
 	sgoal = batterySocGoalSlots(sgoal, timestamps, loc, 21, 0, allWeekdays, 3000)
-	assert.Equal(t, []float32{0, 1500, 3000, 0, 1500, 3000}, sgoal)
+	assert.Equal(t, []float32{1500, 3000, 0, 0, 3000, 0}, sgoal)
 }
 
 func batterySocGoalMeter(ctrl *gomock.Controller) api.Meter {
@@ -1292,7 +1293,7 @@ func TestBatteryRequestSocGoal(t *testing.T) {
 		Capacity: &capacity,
 	}, nil, len(timestamps), 0, timestamps)
 
-	assert.Equal(t, []float32{0, 0, 2000}, bat.SGoal)
+	assert.Equal(t, []float32{0, 2000, 0}, bat.SGoal)
 	assert.Equal(t, float32(10000), bat.SMax)
 }
 
@@ -1318,7 +1319,7 @@ func TestBatteryRequestSocGoalTimezone(t *testing.T) {
 		Capacity: &capacity,
 	}, nil, len(timestamps), 0, timestamps)
 
-	assert.Equal(t, []float32{0, 2000, 0}, bat.SGoal)
+	assert.Equal(t, []float32{2000, 0, 0}, bat.SGoal)
 }
 
 // TestBatteryRequestSocGoalInvalidTimezone asserts an unusable timezone skips the
@@ -1854,4 +1855,30 @@ func TestBatteryPlanGoals(t *testing.T) {
 		{Time: timestamps[1], Soc: 50},
 		{Time: time.Date(2025, 1, 1, 21, 30, 0, 0, loc), Soc: 80},
 	}, batteryPlanGoals([]float32{5000, 0, 8000}, timestamps, 10))
+}
+
+// TestBatterySocGoalSlotsCurrentSlot reaches a goal at the end of the partial first slot
+func TestBatterySocGoalSlotsCurrentSlot(t *testing.T) {
+	loc := time.UTC
+
+	timestamps := []time.Time{
+		time.Date(2025, 1, 1, 20, 52, 0, 0, loc),
+		time.Date(2025, 1, 1, 21, 0, 0, 0, loc),
+	}
+
+	assert.Equal(t, []float32{2000, 0}, batterySocGoalSlots(nil, timestamps, loc, 21, 0, allWeekdays, 2000))
+}
+
+// TestBatterySocGoalSlotsMidnight matches the weekday of the goal, not of the slot
+// that starts before midnight. 2025-01-02 is a Thursday (4).
+func TestBatterySocGoalSlotsMidnight(t *testing.T) {
+	loc := time.UTC
+
+	timestamps := []time.Time{
+		time.Date(2025, 1, 1, 23, 30, 0, 0, loc),
+		time.Date(2025, 1, 1, 23, 45, 0, 0, loc),
+		time.Date(2025, 1, 2, 0, 0, 0, 0, loc),
+	}
+
+	assert.Equal(t, []float32{0, 2000, 0}, batterySocGoalSlots(nil, timestamps, loc, 0, 0, []int{4}, 2000))
 }
