@@ -1237,7 +1237,7 @@ func (site *Site) applyBatterySocGoals(bat *optimizer.BatteryConfig, capacity fl
 	}
 }
 
-// batterySocGoalSlots marks the first slot at or after the goal's target time on
+// batterySocGoalSlots marks the first slot ending at or after the goal's target time on
 // each selected weekday with the goal reserve, accumulating into sgoal (higher
 // reserve wins on overlap). Pass nil sgoal for the first goal.
 func batterySocGoalSlots(sgoal []float32, timestamps []time.Time, loc *time.Location, targetHour, targetMinute int, weekdays []int, goal float32) []float32 {
@@ -1261,13 +1261,16 @@ func batterySocGoalSlots(sgoal []float32, timestamps []time.Time, loc *time.Loca
 	}
 
 	for i, ts := range timestamps {
-		if ts.In(loc).Before(target) {
+		// the optimizer enforces a goal at the end of its slot: like vehicle plan goals,
+		// the reserve must be reached by the target time, not one slot after it
+		end := ts.Truncate(tariff.SlotDuration).Add(tariff.SlotDuration).In(loc)
+		if end.Before(target) {
 			continue
 		}
 
-		// first slot at or after this day's target time; match on the slot's own
+		// first slot ending at or after this day's target time; match on the slot's own
 		// weekday (not target's) so a data gap can't bleed the reserve onto another day
-		if slices.Contains(weekdays, int(ts.In(loc).Weekday())) {
+		if slices.Contains(weekdays, int(end.Weekday())) {
 			if sgoal == nil {
 				sgoal = make([]float32, len(timestamps))
 			}
