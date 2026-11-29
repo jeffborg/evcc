@@ -552,8 +552,36 @@ func (site *Site) batteryRequest(dev config.Device[api.Meter], b types.Measureme
 
 	// recurring per-weekday battery SoC reserve goals
 	site.applyBatterySocGoals(&bat, *b.Capacity, timestamps)
+	detail.PlanGoals = batteryPlanGoals(bat.SGoal, timestamps, *b.Capacity)
 
 	return bat, detail
+}
+
+// batteryPlanGoals returns the battery reserve goals for display. The optimizer enforces
+// a goal at the end of its slot, so that is where it is shown.
+func batteryPlanGoals(sgoal []float32, timestamps []time.Time, capacity float64) []loadpoint.PlanGoal {
+	if capacity <= 0 {
+		return nil
+	}
+
+	var res []loadpoint.PlanGoal
+	for i, g := range sgoal {
+		if g <= 0 || i >= len(timestamps) {
+			continue
+		}
+
+		end := timestamps[i].Truncate(tariff.SlotDuration).Add(tariff.SlotDuration)
+		if i+1 < len(timestamps) {
+			end = timestamps[i+1]
+		}
+
+		res = append(res, loadpoint.PlanGoal{
+			Time: end,
+			Soc:  int(math.Round(float64(g) / (capacity * 10))),
+		})
+	}
+
+	return res
 }
 
 // continuousDemand creates a slice of power demands depending on loadpoint mode
@@ -1209,7 +1237,7 @@ func (site *Site) applyBatterySocGoals(bat *optimizer.BatteryConfig, capacity fl
 	}
 }
 
-// batterySocGoalSlots marks the first slot at or after the goal's target time on
+// batterySocGoalSlots marks the first slot ending at or after the goal's target time on
 // each selected weekday with the goal reserve, accumulating into sgoal (higher
 // reserve wins on overlap). Pass nil sgoal for the first goal.
 func batterySocGoalSlots(sgoal []float32, timestamps []time.Time, loc *time.Location, targetHour, targetMinute int, weekdays []int, goal float32) []float32 {
@@ -1233,13 +1261,16 @@ func batterySocGoalSlots(sgoal []float32, timestamps []time.Time, loc *time.Loca
 	}
 
 	for i, ts := range timestamps {
-		if ts.In(loc).Before(target) {
+		// the optimizer enforces a goal at the end of its slot: like vehicle plan goals,
+		// the reserve must be reached by the target time, not one slot after it
+		end := ts.Truncate(tariff.SlotDuration).Add(tariff.SlotDuration).In(loc)
+		if end.Before(target) {
 			continue
 		}
 
-		// first slot at or after this day's target time; match on the slot's own
+		// first slot ending at or after this day's target time; match on the slot's own
 		// weekday (not target's) so a data gap can't bleed the reserve onto another day
-		if slices.Contains(weekdays, int(ts.In(loc).Weekday())) {
+		if slices.Contains(weekdays, int(end.Weekday())) {
 			if sgoal == nil {
 				sgoal = make([]float32, len(timestamps))
 			}
