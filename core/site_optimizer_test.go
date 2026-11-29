@@ -1839,3 +1839,19 @@ func TestValidateDemand(t *testing.T) {
 		assert.Equal(t, tc.ok, err == nil, "%g Wh", tc.energy)
 	}
 }
+
+// TestBatteryPlanGoals guards that reserve goals are shown at the end of the slot that enforces them
+func TestBatteryPlanGoals(t *testing.T) {
+	loc := time.UTC
+	timestamps := []time.Time{
+		time.Date(2025, 1, 1, 20, 52, 0, 0, loc), // partial first slot
+		time.Date(2025, 1, 1, 21, 0, 0, 0, loc),
+		time.Date(2025, 1, 1, 21, 15, 0, 0, loc),
+	}
+
+	assert.Nil(t, batteryPlanGoals(nil, timestamps, 10))
+	assert.Equal(t, []loadpoint.PlanGoal{
+		{Time: timestamps[1], Soc: 50},
+		{Time: time.Date(2025, 1, 1, 21, 30, 0, 0, loc), Soc: 80},
+	}, batteryPlanGoals([]float32{5000, 0, 8000}, timestamps, 10))
+}
