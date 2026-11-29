@@ -189,8 +189,9 @@
       "meterNone": "Kein Zähler",
       "meterSelectionHelpDedicatedMeter": "Füge unten einen vorhandenen Zähler zu diesem Stromkreis hinzu.",
       "meterSelectionHelpGridMeter": "Verwendet den vorhandenen Netzbezugszähler deiner Installation.",
-      "meterSelectionHelpNoMeter": "Die Summe aller Ladepunkte wird verwendet.",
+      "meterSelectionHelpNoMeter": "Ohne Zähler wird die Last als Summe aller zugeordneten Ladepunkte, Heizungen und Unterstromkreise berechnet.",
       "meterSelectionLabel": "Zählerauswahl",
+      "meterSelectionWarningNoMeter": "Der Hausverbrauch ist nicht enthalten, die Grenzen können dadurch überschritten werden. Für den Hauptstromkreis wird ein Zähler dringend empfohlen.",
       "parentCircuit": "Übergeordneter Stromkreis",
       "template": "Stromkreis",
       "titleAdd": "Stromkreis hinzufügen",
@@ -1293,6 +1294,7 @@
       "overview": "Übersicht",
       "pv": "Erzeugung",
       "title": "Energiefluss",
+      "totalConsumption": "Gesamtverbrauch",
       "usage": "Verwendung",
       "withdrawal": "Entnahme"
     },
