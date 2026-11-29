@@ -81,7 +81,7 @@ type batteryDetail struct {
 	Capacity   float64     `json:"capacity,omitempty"`
 	SocUnknown bool        `json:"socUnknown,omitempty"`
 
-	PlanGoals []loadpoint.PlanGoal `json:"planGoals,omitempty"` // vehicle plan goals within the horizon, not capped at the limit
+	PlanGoals []loadpoint.PlanGoal `json:"planGoals,omitempty"` // vehicle plan goals within the horizon, not capped at the limit, or battery reserve goals
 
 	loadpoint    *int              // originating loadpoint id for loadpoint/vehicle entries
 	controllable bool              // device can act on suggestions
