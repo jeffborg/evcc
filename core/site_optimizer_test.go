@@ -144,7 +144,7 @@ func TestOptimizerSettingsPersistRoundTrip(t *testing.T) {
 	// SoC goals: persisted goals (as the DB holds them) must read back via
 	// loadBatteryOptimizerSocGoals - the function restoreSettings wires on boot,
 	// and the one that was removed, causing the goals to vanish on restart
-	goals := []api.RepeatingPlan{{Weekdays: allWeekdays, Soc: 30, Time: "06:00", Tz: "UTC", Active: true}}
+	goals := []api.RepeatingPlan{{Weekdays: allWeekdays, Soc: 30, Time: "06:00", Active: true}}
 	require.NoError(t, settings.SetJson(keys.BatteryOptimizerSocGoals, goals))
 	loaded, err := loadBatteryOptimizerSocGoals()
 	require.NoError(t, err)
@@ -1135,24 +1135,30 @@ func TestProfilePercentile(t *testing.T) {
 
 func TestOptimizerRiskProfile(t *testing.T) {
 	site := &Site{log: util.NewLogger("foo")}
-	t.Cleanup(func() { require.NoError(t, site.SetOptimizerRiskProfile(nil)) })
+	t.Cleanup(func() { require.NoError(t, settings.Delete(keys.OptimizerRiskProfile)) })
 
-	// none by default
-	assert.Nil(t, site.GetOptimizerRiskProfile())
+	// default if never set
+	assert.Equal(t, &api.RiskProfile{Solar: 0.3, Demand: 0.2, Budget: 8}, site.GetOptimizerRiskProfile())
 
 	// out of range rejected, unchanged
 	require.Error(t, site.SetOptimizerRiskProfile(&api.RiskProfile{Solar: 1.1, Budget: 8}))
 	require.Error(t, site.SetOptimizerRiskProfile(&api.RiskProfile{Demand: -0.1, Budget: 8}))
 	require.Error(t, site.SetOptimizerRiskProfile(&api.RiskProfile{Solar: 0.3}))
 	require.Error(t, site.SetOptimizerRiskProfile(&api.RiskProfile{Solar: 0.3, Budget: 97}))
-	assert.Nil(t, site.GetOptimizerRiskProfile())
+	assert.Equal(t, &defaultRiskProfile, site.GetOptimizerRiskProfile())
 
-	profile := api.RiskProfile{Solar: 0.3, Demand: 0.2, Budget: 8}
+	profile := api.RiskProfile{Solar: 0.5, Demand: 0.1, Budget: 4}
 	require.NoError(t, site.SetOptimizerRiskProfile(&profile))
 	assert.Equal(t, &profile, site.GetOptimizerRiskProfile())
 
+	// removed stays empty instead of falling back to the default
 	require.NoError(t, site.SetOptimizerRiskProfile(nil))
 	assert.Nil(t, site.GetOptimizerRiskProfile())
+
+	// default is returned as copy
+	require.NoError(t, settings.Delete(keys.OptimizerRiskProfile))
+	site.GetOptimizerRiskProfile().Solar = 1
+	assert.Equal(t, 0.3, defaultRiskProfile.Solar)
 }
 
 func TestFillMissingRateSlots(t *testing.T) {
@@ -1329,11 +1335,18 @@ func batterySocGoalMeter(ctrl *gomock.Controller) api.Meter {
 	}
 }
 
+func setLocal(t *testing.T, loc *time.Location) {
+	prev := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = prev })
+}
+
 func TestBatteryRequestSocGoal(t *testing.T) {
 	ctrl := gomock.NewController(t)
+	setLocal(t, time.UTC)
 
 	s := &Site{
-		batteryOptimizerSocGoals: []api.RepeatingPlan{{Weekdays: allWeekdays, Soc: 20, Time: "21:00", Tz: "UTC", Active: true}},
+		batteryOptimizerSocGoals: []api.RepeatingPlan{{Weekdays: allWeekdays, Soc: 20, Time: "21:00", Active: true}},
 	}
 	capacity := 10.0
 	soc := 50.0
@@ -1353,13 +1366,16 @@ func TestBatteryRequestSocGoal(t *testing.T) {
 }
 
 // TestBatteryRequestSocGoalTimezone proves the goal time is interpreted in the
-// goal's own timezone, not the server's local zone (the reported wrong-slot bug).
-// 21:00 America/New_York (EST, UTC-5) is 02:00 UTC the next day.
+// site time zone. 21:00 America/New_York (EST, UTC-5) is 02:00 UTC the next day.
 func TestBatteryRequestSocGoalTimezone(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	setLocal(t, loc)
+
 	s := &Site{
-		batteryOptimizerSocGoals: []api.RepeatingPlan{{Weekdays: allWeekdays, Soc: 20, Time: "21:00", Tz: "America/New_York", Active: true}},
+		batteryOptimizerSocGoals: []api.RepeatingPlan{{Weekdays: allWeekdays, Soc: 20, Time: "21:00", Active: true}},
 	}
 	capacity := 10.0
 	soc := 50.0
@@ -1375,31 +1391,6 @@ func TestBatteryRequestSocGoalTimezone(t *testing.T) {
 	}, nil, len(timestamps), 0, timestamps)
 
 	assert.Equal(t, []float32{2000, 0, 0}, bat.SGoal)
-}
-
-// TestBatteryRequestSocGoalInvalidTimezone asserts an unusable timezone skips the
-// goal entirely rather than silently misplacing it via the server's local zone.
-func TestBatteryRequestSocGoalInvalidTimezone(t *testing.T) {
-	ctrl := gomock.NewController(t)
-
-	s := &Site{
-		log:                      util.NewLogger("foo"),
-		batteryOptimizerSocGoals: []api.RepeatingPlan{{Weekdays: allWeekdays, Soc: 20, Time: "21:00", Tz: "Not/AZone", Active: true}},
-	}
-	capacity := 10.0
-	soc := 50.0
-	timestamps := []time.Time{
-		time.Date(2025, 1, 1, 20, 30, 0, 0, time.UTC),
-		time.Date(2025, 1, 1, 20, 45, 0, 0, time.UTC),
-		time.Date(2025, 1, 1, 21, 0, 0, 0, time.UTC),
-	}
-
-	bat, _ := s.batteryRequest(config.NewStaticDevice(config.Named{Name: "battery1"}, batterySocGoalMeter(ctrl)), types.Measurement{
-		Soc:      &soc,
-		Capacity: &capacity,
-	}, nil, len(timestamps), 0, timestamps)
-
-	assert.Nil(t, bat.SGoal)
 }
 
 func TestBlendMeasured(t *testing.T) {

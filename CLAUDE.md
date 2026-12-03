@@ -28,8 +28,8 @@ Upstream now ships its own optimizer; the fork layers these on top of it:
   (currency/kWh) wins over the derived `min(pN)·η·0.99`.
 - **Recurring per-weekday battery SoC reserve goals** — `batteryOptimizerSocGoals`
   (`[]api.RepeatingPlan`), applied by `applyBatterySocGoals`/`batterySocGoalSlots` into
-  `bat.SGoal`, weekday- and timezone-filtered (goal time is always interpreted in the goal's
-  own tz, never server-local).
+  `bat.SGoal`, weekday-filtered, goal time interpreted in the site time zone (`time.Local`, set from
+  upstream's configurable site time zone; the per-plan `tz` field was dropped upstream).
 - **Tariff-change trigger** — the site update loop re-runs the optimizer when the
   **planner or feedin** rates change (fnv fingerprint in `optimizerTariffsChanged`), not just
   once per 15-min slot. A **one-cycle settle** (`optimizerTariffDirty`) coalesces the two

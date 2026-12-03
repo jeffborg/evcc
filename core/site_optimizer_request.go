@@ -1229,14 +1229,8 @@ func (site *Site) applyBatterySocGoals(bat *optimizer.BatteryConfig, capacity fl
 			continue
 		}
 
-		// the goal time is meaningless without its zone: interpret it strictly in
-		// the configured timezone and never fall back to the server's local zone,
-		// which would misplace the reserve by the UTC offset
-		loc, err := time.LoadLocation(g.Tz)
-		if err != nil {
-			site.log.ERROR.Println("optimizer:", err)
-			continue
-		}
+		// goal times are wall clock in the site time zone, which is the local one
+		loc := time.Local
 
 		goalWh := float32(capacity * float64(g.Soc) * 10)
 		if bat.SMin > 0 {

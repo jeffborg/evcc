@@ -752,20 +752,13 @@ func (site *Site) SetBatteryOptimizerSocGoals(goals []api.RepeatingPlan) error {
 	return nil
 }
 
-// validateBatteryOptimizerSocGoal checks a single reserve goal. Time is
-// meaningless without its zone, so an explicit valid IANA timezone is required.
+// validateBatteryOptimizerSocGoal checks a single reserve goal.
 func validateBatteryOptimizerSocGoal(g api.RepeatingPlan) error {
 	if g.Soc <= 0 || g.Soc > 100 {
 		return errors.New("soc must be greater than 0 and at most 100")
 	}
 	if _, err := time.Parse("15:04", g.Time); err != nil {
 		return errors.New("time must use HH:MM format")
-	}
-	if g.Tz == "" {
-		return errors.New("timezone is required")
-	}
-	if _, err := time.LoadLocation(g.Tz); err != nil {
-		return errors.New("timezone must be a valid IANA timezone")
 	}
 	if len(g.Weekdays) == 0 {
 		return errors.New("at least one weekday is required")
@@ -780,7 +773,7 @@ func validateBatteryOptimizerSocGoal(g api.RepeatingPlan) error {
 
 // repeatingPlanEqual compares two repeating plans by value (Weekdays is a slice).
 func repeatingPlanEqual(a, b api.RepeatingPlan) bool {
-	return a.Time == b.Time && a.Tz == b.Tz && a.Soc == b.Soc &&
+	return a.Time == b.Time && a.Soc == b.Soc &&
 		a.Active == b.Active && slices.Equal(a.Weekdays, b.Weekdays)
 }
 
@@ -831,28 +824,27 @@ func (site *Site) SetOptimizerChargingStrategy(strategy string) error {
 	return nil
 }
 
+// defaultRiskProfile applies until a risk profile is set or removed
+var defaultRiskProfile = api.RiskProfile{Solar: 0.3, Demand: 0.2, Budget: 8}
+
 // GetOptimizerRiskProfile returns the forecast uncertainty the optimizer hedges against, nil = none
 func (site *Site) GetOptimizerRiskProfile() *api.RiskProfile {
-	var res api.RiskProfile
-	if err := settings.Json(keys.OptimizerRiskProfile, &res); err != nil {
-		return nil
-	}
-	return &res
+	// default if never set, a removed profile is stored as null
+	res := new(defaultRiskProfile)
+	_ = settings.Json(keys.OptimizerRiskProfile, &res)
+	return res
 }
 
 // SetOptimizerRiskProfile sets the forecast uncertainty the optimizer hedges against, nil = none
 func (site *Site) SetOptimizerRiskProfile(profile *api.RiskProfile) error {
-	if profile == nil {
-		if err := settings.Delete(keys.OptimizerRiskProfile); err != nil {
-			return err
-		}
-	} else {
+	if profile != nil {
 		if err := profile.Validate(); err != nil {
 			return err
 		}
-		if err := settings.SetJson(keys.OptimizerRiskProfile, profile); err != nil {
-			return err
-		}
+	}
+
+	if err := settings.SetJson(keys.OptimizerRiskProfile, profile); err != nil {
+		return err
 	}
 
 	site.publish(keys.OptimizerRiskProfile, profile)
