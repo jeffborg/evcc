@@ -11,9 +11,7 @@ vi.mock("@/api", () => ({ default: { get: vi.fn().mockResolvedValue({ data: [] }
 config.global.mocks["$t"] = (a: string) => a;
 
 const BATTERY = { devices: [{ controllable: true, capacity: 10, soc: 50 }] };
-const GOALS: RepeatingPlan[] = [
-  { weekdays: [1, 2, 3], time: "06:00", soc: 40, active: true },
-];
+const GOALS: RepeatingPlan[] = [{ weekdays: [1, 2, 3], time: "06:00", soc: 40, active: true }];
 
 // store.reset() only clears the keys of the initial state, not the site settings
 function clearState() {
