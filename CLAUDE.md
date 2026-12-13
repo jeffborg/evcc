@@ -65,6 +65,9 @@ With a band > 0 the (non-optimizer) planner follows its slots strictly and softe
   Logic lives in the fork-only `loadpoint_plan_softstop.go`; Update has two hook lines.
 - **Final slot hard stop** — the end of the plan's last slot (`planFinalSlot`, no later slot
   to bridge to) always stops hard, never soft.
+- **Smart cost soft stop** — the same band applies when smart cost charging ends, with the
+  smart cost limit as reference (`softStopSmartCost`); a removed limit or price above the band
+  stops hard.
 - **Circuit limit ignored** for plan power (`EffectiveMaxPower`, `circuitMaxPower` commented out).
 - Documented (commented out) in `evcc.dist.yaml` under the loadpoint's `disable:` block.
 - `planner.WithClock` (fork-only `core/planner/options.go`) makes the planner testable on a

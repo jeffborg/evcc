@@ -155,11 +155,75 @@ func TestPlanSoftStopFinalSlot(t *testing.T) {
 	lp.planFinalSlot = true
 
 	lp.elapsePVTimer()
-	lp.planSoftStopCharging(true)
+	lp.planSoftStopCharging(softStopPlan)
 	lp.planSoftStopUpdate(api.ModeSmart, rates)
 
-	assert.False(t, lp.planSoftStop)
+	assert.Equal(t, softStopNone, lp.planSoftStop)
 	assert.Equal(t, elapsed, lp.pvTimer)
+}
+
+func TestSmartCostSoftStop(t *testing.T) {
+	clck := clock.NewMock()
+	start := clck.Now()
+	limit := 0.08
+
+	stop := func(t *testing.T, price float64, limit *float64) (*Loadpoint, api.Rates) {
+		rates := slotRates(start, price)
+		lp := newSoftStopLoadpoint(t, clck, &rates)
+		lp.smartCostLimit = limit
+		lp.planFinalSlot = true // must not affect smart cost
+		lp.elapsePVTimer()
+		lp.planSoftStopCharging(softStopSmartCost)
+		lp.planSoftStopUpdate(api.ModeSmart, rates)
+		return lp, rates
+	}
+
+	t.Run("within band", func(t *testing.T) {
+		lp, _ := stop(t, 0.09, &limit)
+		assert.Equal(t, softStopSmartCost, lp.planSoftStop)
+		assert.True(t, lp.pvTimer.IsZero(), "pv timer reset for disable countdown")
+	})
+
+	t.Run("without plan", func(t *testing.T) {
+		lp, _ := stop(t, 0.09, &limit)
+		lp.planTime = time.Time{}
+		lp.planEnergy = 0
+		lp.pvTimer = clck.Now()
+		lp.planSoftStopUpdate(api.ModeSmart, slotRates(start, 0.09))
+		assert.Equal(t, softStopSmartCost, lp.planSoftStop, "independent of the plan")
+	})
+
+	t.Run("above band", func(t *testing.T) {
+		lp, _ := stop(t, 0.10, &limit)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
+		assert.Equal(t, elapsed, lp.pvTimer)
+	})
+
+	t.Run("limit removed", func(t *testing.T) {
+		lp, _ := stop(t, 0.09, nil)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
+		assert.Equal(t, elapsed, lp.pvTimer)
+	})
+
+	t.Run("escalates above band", func(t *testing.T) {
+		lp, _ := stop(t, 0.09, &limit)
+		lp.pvTimer = clck.Now()
+		lp.planSoftStopUpdate(api.ModeSmart, slotRates(start, 0.20))
+		assert.Equal(t, softStopNone, lp.planSoftStop)
+		assert.Equal(t, elapsed, lp.pvTimer)
+	})
+
+	t.Run("disabled band", func(t *testing.T) {
+		rates := slotRates(start, 0.09)
+		lp := newSoftStopLoadpoint(t, clck, &rates)
+		lp.PlanSoftStopBand = 0
+		lp.smartCostLimit = &limit
+		lp.elapsePVTimer()
+		lp.planSoftStopCharging(softStopSmartCost)
+		lp.planSoftStopUpdate(api.ModeSmart, rates)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
+		assert.Equal(t, elapsed, lp.pvTimer)
+	})
 }
 
 // TestPlannerActiveUpstream verifies that without a soft stop band the planner
@@ -185,9 +249,9 @@ func TestPlannerActiveUpstream(t *testing.T) {
 	// soft stop is never armed
 	lp.planRefPrice = 0.12
 	lp.elapsePVTimer()
-	lp.planSoftStopCharging(true)
+	lp.planSoftStopCharging(softStopPlan)
 	lp.planSoftStopUpdate(api.ModeSmart, slotRates(start.Add(29*time.Minute), 0.10))
-	assert.False(t, lp.planSoftStop)
+	assert.Equal(t, softStopNone, lp.planSoftStop)
 	assert.Equal(t, elapsed, lp.pvTimer)
 }
 
@@ -229,12 +293,12 @@ func TestPlanSoftStopUpdate(t *testing.T) {
 			// planner charged the last cycle
 			lp.planRefPrice = 0.12
 			lp.elapsePVTimer()
-			lp.planSoftStopCharging(true)
+			lp.planSoftStopCharging(softStopPlan)
 
 			lp.planSoftStopUpdate(tc.mode, rates)
 
-			assert.Equal(t, tc.soft, lp.planSoftStop, "soft stop")
-			assert.False(t, lp.planCharging, "planner charging consumed")
+			assert.Equal(t, tc.soft, lp.planSoftStop == softStopPlan, "soft stop")
+			assert.Equal(t, softStopNone, lp.planCharging, "planner charging consumed")
 			if tc.soft {
 				assert.True(t, lp.pvTimer.IsZero(), "pv timer reset for disable countdown")
 			} else {
@@ -252,10 +316,10 @@ func TestPlanSoftStopNotArmedWithoutPlanner(t *testing.T) {
 
 	// min soc charging (no planner) ends hard
 	lp.elapsePVTimer()
-	lp.planSoftStopCharging(false)
+	lp.planSoftStopCharging(softStopNone)
 	lp.planSoftStopUpdate(api.ModeSmart, rates)
 
-	assert.False(t, lp.planSoftStop)
+	assert.Equal(t, softStopNone, lp.planSoftStop)
 	assert.Equal(t, elapsed, lp.pvTimer)
 }
 
@@ -267,9 +331,9 @@ func TestPlanSoftStopEscalation(t *testing.T) {
 		lp := newSoftStopLoadpoint(t, clck, rates)
 		lp.planRefPrice = 0.12
 		lp.elapsePVTimer()
-		lp.planSoftStopCharging(true)
+		lp.planSoftStopCharging(softStopPlan)
 		lp.planSoftStopUpdate(api.ModeSmart, *rates)
-		assert.True(t, lp.planSoftStop)
+		assert.Equal(t, softStopPlan, lp.planSoftStop)
 
 		// countdown running in pv mode
 		lp.pvTimer = clck.Now()
@@ -280,7 +344,7 @@ func TestPlanSoftStopEscalation(t *testing.T) {
 		rates := slotRates(start, 0.14)
 		lp := soft(t, &rates)
 		lp.planSoftStopUpdate(api.ModeSmart, rates)
-		assert.True(t, lp.planSoftStop)
+		assert.Equal(t, softStopPlan, lp.planSoftStop)
 		assert.Equal(t, clck.Now(), lp.pvTimer, "countdown untouched")
 	})
 
@@ -289,7 +353,7 @@ func TestPlanSoftStopEscalation(t *testing.T) {
 		lp := soft(t, &rates)
 		rates = slotRates(start, 0.30)
 		lp.planSoftStopUpdate(api.ModeSmart, rates)
-		assert.False(t, lp.planSoftStop)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
 		assert.Equal(t, elapsed, lp.pvTimer)
 	})
 
@@ -298,7 +362,7 @@ func TestPlanSoftStopEscalation(t *testing.T) {
 		lp := soft(t, &rates)
 		rates = slotRates(start.Add(time.Hour), 0.14)
 		lp.planSoftStopUpdate(api.ModeSmart, rates)
-		assert.False(t, lp.planSoftStop)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
 		assert.Equal(t, elapsed, lp.pvTimer)
 	})
 
@@ -308,7 +372,7 @@ func TestPlanSoftStopEscalation(t *testing.T) {
 		lp.planEnergy = 0
 		lp.planTime = time.Time{}
 		lp.planSoftStopUpdate(api.ModeSmart, rates)
-		assert.False(t, lp.planSoftStop)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
 		assert.Equal(t, elapsed, lp.pvTimer)
 	})
 
@@ -318,7 +382,7 @@ func TestPlanSoftStopEscalation(t *testing.T) {
 		lp.enabled = false
 		lp.pvTimer = time.Time{}
 		lp.planSoftStopUpdate(api.ModeSmart, rates)
-		assert.False(t, lp.planSoftStop)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
 		assert.True(t, lp.pvTimer.IsZero(), "timer not touched")
 	})
 
@@ -326,9 +390,9 @@ func TestPlanSoftStopEscalation(t *testing.T) {
 		rates := slotRates(start, 0.14)
 		lp := soft(t, &rates)
 		lp.elapsePVTimer()
-		lp.planSoftStopCharging(true)
-		assert.False(t, lp.planSoftStop)
-		assert.True(t, lp.planCharging)
+		lp.planSoftStopCharging(softStopPlan)
+		assert.Equal(t, softStopNone, lp.planSoftStop)
+		assert.Equal(t, softStopPlan, lp.planCharging)
 	})
 }
 
@@ -347,7 +411,7 @@ func TestPlanSoftStopPVCountdown(t *testing.T) {
 		lp := newSoftStopLoadpoint(t, clck, &rates)
 		lp.planRefPrice = 0.12
 		lp.elapsePVTimer()
-		lp.planSoftStopCharging(true)
+		lp.planSoftStopCharging(softStopPlan)
 		lp.planSoftStopUpdate(api.ModeSmart, rates)
 		return lp
 	}
