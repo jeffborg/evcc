@@ -33,7 +33,10 @@
   },
   "battery": {
     "card": {
+      "capacityMissing": "Kapazität fehlt.",
       "charging": "lädt",
+      "co2": "⌀ CO₂",
+      "configure": "Jetzt einrichten",
       "discharging": "entlädt",
       "energy": "Energie",
       "gridCharge": "Netzladen",
@@ -41,7 +44,10 @@
       "holdCharge": "Ladesperre",
       "holdDischarge": "Entladesperre",
       "ofTotal": "von {total}",
+      "perKWh": "pro kWh",
       "power": "Leistung",
+      "price": "⌀ Preis",
+      "pvShare": "PV",
       "soc": "Ladestand"
     },
     "combined": "Gesamt",
@@ -998,6 +1004,8 @@
       "qrInstall": "Installiere die evcc-App für {ios} oder {android}.",
       "qrScan": "Scanne den Code mit der Kamera deines Smartphones, um dich zu verbinden. Klicke ihn an, wenn du bereits dein Handy nutzt.",
       "removeClient": "Client entfernen",
+      "required": "Dieses Gerät benötigt den Remotezugriff.",
+      "requiredEnable": "Remotezugriff aktivieren.",
       "title": "Remotezugriff",
       "url": "Öffentliche URL",
       "username": "Benutzername"
@@ -1303,6 +1311,7 @@
       "batteryCharge": "Batterieladung",
       "batteryDischarge": "Batterieentladung",
       "charging": "Laden",
+      "directUse": "Direktverbrauch",
       "export": "Einspeisung",
       "grid": "Netzbezug",
       "heating": "Heizen",
@@ -1352,7 +1361,6 @@
       "cost": "Kosten",
       "energy": "Energie",
       "grid": "Netz",
-      "hint": "PV- und Batteriestrom zum Einspeisepreis bewertet.",
       "price": "Preis/kWh",
       "pv": "PV",
       "source": "Quelle",
@@ -1379,9 +1387,9 @@
       "greenEnergy": "PV",
       "greenEnergySub1": "über evcc geladen",
       "greenEnergySub2": "seit Oktober 2022",
-      "greenShare": "PV-Anteil",
-      "greenShareSub1": "Leistung bereitgestellt durch",
-      "greenShareSub2": "PV und Hausbatterie",
+      "greenShare": "Autarkie",
+      "greenShareSub1": "Anteil an",
+      "greenShareSub2": "selbst erzeugter Energie",
       "power": "Ladeleistung",
       "powerSub1": "{activeClients} von {totalClients} Teilnehmern",
       "powerSub2": "laden gerade.",
@@ -1666,7 +1674,8 @@
         "continuousCo2Description": "Wählt die sauberste unterbrechungsfreie Folge von Zeitfenstern.",
         "continuousPriceDescription": "Wählt die günstigste unterbrechungsfreie Folge von Zeitfenstern.",
         "disabledDescription": "Benötigt einen dynamischen Tarif oder eine CO₂-Vorhersage.",
-        "label": "Optimierung"
+        "label": "Optimierung",
+        "optimizerDescription": "Der {optimizer} wählt immer die günstigsten Zeitfenster, auch mit Unterbrechungen. Für kontinuierliches Laden die automatische Steuerung auf „Hausbatterie“ beschränken."
       },
       "planNumber": "Plan {number}",
       "precondition": {
@@ -1683,8 +1692,7 @@
       "repeatingPlans": "Wiederholende Pläne",
       "selectAll": "Alle wählen",
       "strategy": {
-        "label": "Strategie",
-        "optimizerHint": "Der {optimizer} berücksichtigt die Optimierung noch nicht und wählt immer die günstigsten Zeitfenster. Stelle die automatische Steuerung auf „Hausbatterie“, falls du sie brauchst."
+        "label": "Strategie"
       },
       "time": "Zeit",
       "title": "Plan",

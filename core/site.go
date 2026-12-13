@@ -47,7 +47,7 @@ const standbyPower = 10 // consider less than 10W as charger in standby
 // updater abstracts the Loadpoint implementation for testing
 type updater interface {
 	loadpoint.API
-	Update(sitePower, batteryPower float64, consumption, feedin api.Rates, batteryBuffered, batteryStart bool, greenShare float64, effectivePrice, effectiveCo2 *float64, dim *dimState)
+	Update(sitePower, batteryPower float64, consumption, feedin api.Rates, batteryBuffered, batteryStart bool, autarky float64, effectivePrice, effectiveCo2 *float64, dim *dimState)
 	activeSuggestion() *types.Suggestion
 }
 
@@ -128,6 +128,8 @@ type Site struct {
 	optimizer optimizerState // optimizer runs, cached results and suggestions
 
 	solarScaleCached func() (float64, error) // util.Cached wrapper around querySolarScale
+
+	homeExclusion *homeExclusion // home profile day exclusion of the current day, guarded by optimizerMu
 }
 
 // siteState is the site's cached measurement state, updated once per meter cycle
@@ -687,6 +689,9 @@ func (site *Site) collectMeters(key string, meters []config.Device[api.Meter]) [
 			Title: props.Title,
 			Icon:  props.Icon,
 		}
+		if d, ok := dev.(config.ConfigurableDevice[api.Meter]); ok {
+			mm[i].ID = d.ID()
+		}
 
 		// disabled at runtime, skipped until restart
 		if meter == nil {
@@ -877,6 +882,8 @@ func (site *Site) updateBatteryMeters() {
 	// meter error does not report the pack as empty (0%)
 	socFailed := lo.EveryBy(mm, func(m types.Measurement) bool { return m.Soc == nil })
 
+	price, co2, pvShare := metrics.BatteryValue()
+
 	// written from the meter goroutine, read via state and GetBatteryMaxDischargePower
 	site.Lock()
 
@@ -920,6 +927,7 @@ func (site *Site) updateBatteryMeters() {
 		return *m.ReturnEnergy
 	})
 	site.battery.Devices = mm
+	site.battery.Price, site.battery.Co2, site.battery.PvShare = price, co2, pvShare
 
 	battery := site.battery
 	site.Unlock()
@@ -1385,7 +1393,8 @@ func (site *Site) update(lp updater) {
 	site.updateCircuits()
 	site.applyHemsLimits()
 
-	if state, err := site.updateMeters(); err != nil {
+	state, err := site.updateMeters()
+	if err != nil {
 		site.log.ERROR.Println(err)
 	} else {
 		if sponsor.IsAuthorized() && optimizerEnabled() {
@@ -1394,8 +1403,6 @@ func (site *Site) update(lp updater) {
 			// don't resurrect the pre-disable solve on re-enable
 			site.setLastOptimizerSolve(nil)
 		}
-
-		site.updatePower(lp, state, totalChargePower, consumption, feedin)
 	}
 
 	// smart grid charging
@@ -1416,7 +1423,15 @@ func (site *Site) update(lp updater) {
 	}
 	site.publish(keys.BatteryGridDischargeActive, batteryGridDischargeActive)
 
-	site.updateBatteryMode(batteryGridChargeActive, batteryGridDischargeActive, rate)
+	// the battery has priority: the circuit does not reserve its grant, so a loadpoint updated
+	// in the cycle grid charging starts would be offered the same headroom
+	if site.updateBatteryMode(batteryGridChargeActive, batteryGridDischargeActive, rate) && lp != nil && lp.GetCircuit() != nil {
+		lp = nil
+	}
+
+	if err == nil {
+		site.updatePower(lp, state, totalChargePower, consumption, feedin)
+	}
 
 	// re-evaluate against the updated loadpoint state
 	site.publishSuggestions()
@@ -1438,7 +1453,7 @@ func (site *Site) updatePower(lp updater, state siteState, totalChargePower floa
 	res := site.sitePower(state, totalChargePower, flexiblePower)
 	state = res.state
 
-	// retain the estimates for the api getters and the green share
+	// retain the estimates for the api getters and the source shares
 	if site.gridMeter == nil || site.pvMeters == nil {
 		site.Lock()
 		site.gridPower, site.pvPower = state.gridPower, state.pvPower
@@ -1459,22 +1474,25 @@ func (site *Site) updatePower(lp updater, state siteState, totalChargePower floa
 	// add battery charging power to homePower to ignore all consumption which does not occur on loadpoints
 	// fix for: https://github.com/evcc-io/evcc/issues/11032
 	nonChargePower := homePower + max(0, -state.battery.Power)
-	greenShareHome := site.greenShare(0, homePower)
-	greenShareLoadpoints := site.greenShare(nonChargePower, nonChargePower+totalChargePower)
+	pvShareHome, batteryShareHome := site.sourceShares(0, homePower)
+	pvShareLoadpoints, batteryShareLoadpoints := site.sourceShares(nonChargePower, nonChargePower+totalChargePower)
+	autarkyLoadpoints := autarky(pvShareLoadpoints, batteryShareLoadpoints, state.battery.PvShare)
 
 	// TODO
 	if lp != nil {
 		lp.Update(
 			site.loadpointSitePower(lp, res), state.battery.Power, consumption, feedin, res.batteryBuffered, res.batteryStart,
-			greenShareLoadpoints, site.effectivePrice(greenShareLoadpoints), site.effectiveCo2(greenShareLoadpoints),
+			autarkyLoadpoints,
+			site.effectivePrice(pvShareLoadpoints, batteryShareLoadpoints, state.battery.Price),
+			site.effectiveCo2(pvShareLoadpoints, batteryShareLoadpoints, state.battery.Co2),
 			site.dimState,
 		)
 	}
 
-	site.publishTariffs(greenShareHome, greenShareLoadpoints)
+	site.publishTariffs(pvShareHome, batteryShareHome, pvShareLoadpoints, batteryShareLoadpoints)
 
 	if telemetry.Enabled() && totalChargePower > standbyPower {
-		go telemetry.UpdateChargeProgress(site.log, totalChargePower, greenShareLoadpoints, len(site.activeLoadpoints()))
+		go telemetry.UpdateChargeProgress(site.log, totalChargePower, autarkyLoadpoints, len(site.activeLoadpoints()))
 	}
 }
 
@@ -1539,7 +1557,7 @@ func (site *Site) prepare() {
 	}
 
 	site.publishVehicles()
-	site.publishTariffs(0, 0)
+	site.publishTariffs(0, 0, 0, 0)
 	vehicle.Publish = site.publishVehicles
 	vehicle.Owner = site.coordinator.Owner
 }

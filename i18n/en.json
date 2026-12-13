@@ -33,7 +33,10 @@
   },
   "battery": {
     "card": {
+      "capacityMissing": "Capacity missing.",
       "charging": "charging",
+      "co2": "⌀ CO₂",
+      "configure": "Configure now",
       "discharging": "discharging",
       "energy": "Energy",
       "gridCharge": "grid charging",
@@ -41,7 +44,10 @@
       "holdCharge": "charge locked",
       "holdDischarge": "discharge locked",
       "ofTotal": "of {total}",
+      "perKWh": "per kWh",
       "power": "Power",
+      "price": "⌀ Price",
+      "pvShare": "Solar",
       "soc": "Charge"
     },
     "combined": "Combined",
@@ -817,7 +823,7 @@
       "port": "Port",
       "protocol": "Modbus protocol",
       "protocolHintRtu": "Connection through a RS485 to Ethernet adapter without protocol translation.",
-      "protocolHintTcp": "Device has native LAN/Wifi support or is connected through a RS485 to Ethernet adapter with protocol translation.",
+      "protocolHintTcp": "Device has native LAN/WiFi support or is connected through a RS485 to Ethernet adapter with protocol translation.",
       "protocolValueRtu": "RTU",
       "protocolValueTcp": "TCP",
       "timeout": "Timeout",
@@ -998,6 +1004,8 @@
       "qrInstall": "Install the evcc app for {ios} or {android}.",
       "qrScan": "Scan the code with your phone's camera to connect. Click it, if you're already using your phone.",
       "removeClient": "Remove client",
+      "required": "This device requires Remote Access.",
+      "requiredEnable": "Enable Remote Access.",
       "title": "Remote Access",
       "url": "Public URL",
       "username": "Username"
@@ -1256,9 +1264,9 @@
       "greenEnergy": "Solar",
       "greenEnergySub1": "charged with evcc",
       "greenEnergySub2": "since October 2022",
-      "greenShare": "Solar share",
-      "greenShareSub1": "power provided by",
-      "greenShareSub2": "solar and home battery",
+      "greenShare": "Self-sufficiency",
+      "greenShareSub1": "share of",
+      "greenShareSub2": "self-produced energy",
       "power": "Charging power",
       "powerSub1": "{activeClients} of {totalClients} participants",
       "powerSub2": "are charging.",
@@ -1480,6 +1488,7 @@
       "batteryCharge": "Battery charge",
       "batteryDischarge": "Battery discharge",
       "charging": "Charging",
+      "directUse": "Direct use",
       "export": "Grid export",
       "grid": "Grid import",
       "heating": "Heating",
@@ -1529,7 +1538,6 @@
       "cost": "Cost",
       "energy": "Energy",
       "grid": "Grid",
-      "hint": "Solar and battery energy valued at grid export price.",
       "price": "Price/kWh",
       "pv": "Solar",
       "source": "Source",
@@ -1666,7 +1674,8 @@
         "continuousCo2Description": "Selects the cleanest uninterrupted series of slots.",
         "continuousPriceDescription": "Selects the cheapest uninterrupted series of slots.",
         "disabledDescription": "Requires a dynamic tariff or CO₂ forecast.",
-        "label": "Optimization"
+        "label": "Optimization",
+        "optimizerDescription": "The {optimizer} always chooses the cheapest slots, which may interrupt charging. For continuous charging, limit automatic control to “Home battery”."
       },
       "planNumber": "Plan {number}",
       "precondition": {
@@ -1683,8 +1692,7 @@
       "repeatingPlans": "Repeating plans",
       "selectAll": "Select all",
       "strategy": {
-        "label": "Strategy",
-        "optimizerHint": "The {optimizer} does not take the optimization setting into account yet and always chooses the cheapest slots. Limit automatic control to “Home battery” if you need it."
+        "label": "Strategy"
       },
       "time": "Time",
       "title": "Plan",
@@ -2173,7 +2181,7 @@
       "show": "Show {title}"
     },
     "sponsorToken": {
-      "expires": "You sponsor token expires {inXDays}.",
+      "expires": "Your sponsor token expires {inXDays}.",
       "expiresUpdateUi": "{getNewToken} and update it here.",
       "expiresUpdateYaml": "{getNewToken} and update it in your evcc.yaml.",
       "getNewToken": "Grab a fresh one",
