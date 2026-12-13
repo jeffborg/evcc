@@ -29,24 +29,28 @@ const vehicle: Device = {
   title: "Carport (ID.3)",
   capacity: 58,
   color: "#0077B6",
+  type: "vehicle",
   soc: (h) => clamp(45 + Math.max(0, Math.min(h, 15) - 11) * 8),
 };
 const secondVehicle: Device = {
   title: "Garage (e-Golf)",
   capacity: 35,
   color: "#F8961E",
+  type: "vehicle",
   soc: (h) => clamp(70 + Math.max(0, Math.min(h, 24) - 22) * 10),
 };
 const battery: Device = {
   title: "Home Battery",
   capacity: 10,
   color: "#40A578",
+  type: "battery",
   soc: (h) => clamp(60 + 35 * Math.sin(((h - 8) / 24) * 2 * Math.PI)),
 };
 const secondBattery: Device = {
   title: "Garage Battery",
   capacity: 5,
   color: "#9D4EDD",
+  type: "battery",
   soc: (h) => clamp(50 + 40 * Math.sin(((h - 10) / 24) * 2 * Math.PI)),
 };
 
@@ -101,5 +105,19 @@ PlanGoalAboveLimit.args = {
       ],
     },
     battery,
+  ],
+};
+
+// battery reserve goals are all planned, none is muted
+export const BatteryReserveGoals = Template.bind({});
+BatteryReserveGoals.args = {
+  devices: [
+    {
+      ...battery,
+      planGoals: [
+        { time: at(17, 15), soc: 80 },
+        { time: at(29, 15), soc: 60 },
+      ],
+    },
   ],
 };

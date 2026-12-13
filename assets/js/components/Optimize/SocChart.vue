@@ -3,7 +3,7 @@
 		<div class="legend-row d-flex flex-wrap justify-content-between column-gap-4">
 			<LegendList :legends="legends" />
 			<LegendList
-				v-if="goals.length > 1"
+				v-if="laterGoalsMuted && goals.length > 1"
 				:legends="laterGoalsLegends"
 				v-tooltip="laterGoalsHint"
 			/>
@@ -36,6 +36,7 @@ export interface SocChartEntry {
 	title: string;
 	capacity: number; // kWh
 	color: string;
+	type?: string; // vehicle or battery
 	planGoals?: { time: string; soc: number }[];
 }
 
@@ -84,6 +85,10 @@ export default defineComponent({
 			return (this.entry.planGoals || [])
 				.map((g): [number, number] => [new Date(g.time).getTime(), g.soc])
 				.sort((a, b) => a[0] - b[0]);
+		},
+		// only the first vehicle goal is fully planned, battery reserve goals all are
+		laterGoalsMuted(): boolean {
+			return this.entry.type === "vehicle";
 		},
 		legends(): Legend[] {
 			return [{ label: this.entry.title, color: this.entry.color, value: "", type: "area" }];
@@ -160,7 +165,7 @@ export default defineComponent({
 								{
 									coord: [coord[0], 0],
 									lineStyle: {
-										color: i === 0 ? this.entry.color : colors.muted || "",
+										color: this.goalColor(i),
 									},
 								},
 								{ coord },
@@ -173,7 +178,7 @@ export default defineComponent({
 						// ring at the goal, value pill at the bottom of the plot
 						markPoint: {
 							data: this.goals.flatMap(([t, soc], i) => {
-								const color = i === 0 ? this.entry.color : colors.muted || "";
+								const color = this.goalColor(i);
 								return [
 									{
 										coord: [t, soc],
@@ -214,6 +219,9 @@ export default defineComponent({
 		},
 	},
 	methods: {
+		goalColor(i: number): string {
+			return i === 0 || !this.laterGoalsMuted ? this.entry.color : colors.muted || "";
+		},
 		tooltipFormatter(
 			params: { axisValue: number; dataIndex: number; value?: [number, number] }[]
 		): string {
