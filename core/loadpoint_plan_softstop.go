@@ -14,7 +14,8 @@ import (
 // slot of the plan, charging is not stopped hard. Instead the pv timer
 // is reset so smart mode drops to min current and runs its disable countdown
 // (Disable.Delay). A re-activated plan returns to full power, a price above the
-// band or an undefined tariff window (demand window) stops immediately.
+// band or an undefined tariff window (demand window) stops immediately. The end of the
+// plan's final slot always stops hard: there is no later slot to bridge to.
 
 // planMaxPrice returns the highest slot price of the plan
 func planMaxPrice(plan api.Rates) float64 {
@@ -23,6 +24,16 @@ func planMaxPrice(plan api.Rates) float64 {
 		res = max(res, slot.Value)
 	}
 	return res
+}
+
+// planHasLaterSlot reports whether the plan continues at or after the end of the active slot
+func planHasLaterSlot(active api.Rate, plan api.Rates) bool {
+	for _, slot := range plan {
+		if !slot.Start.Before(active.End) {
+			return true
+		}
+	}
+	return false
 }
 
 // planSoftStopEnabled reports whether the plan soft stop is configured. Otherwise
@@ -77,6 +88,9 @@ func (lp *Loadpoint) planSoftStopUpdate(mode api.ChargeMode, rates api.Rates) {
 	switch {
 	case charging && !lp.planSoftStopEnabled():
 		// upstream behaviour: the elapsed pv timer stops immediately
+
+	case charging && lp.planFinalSlot:
+		lp.log.DEBUG.Println("plan: final slot ended- hard stop")
 
 	case charging:
 		if mode == api.ModeSmart && lp.enabled && within() && lp.planPending() {

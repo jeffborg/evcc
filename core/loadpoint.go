@@ -177,6 +177,7 @@ type Loadpoint struct {
 	planActive       bool             // charge plan exists and has a currently active slot
 	planOverrunSent  bool             // notification has been sent already
 	planRefPrice     float64          // fork: highest slot price of the active plan, soft stop reference
+	planFinalSlot    bool             // fork: the plan's active slot has no later slot
 	planCharging     bool             // fork: last cycle was charged by the planner
 	planSoftStop     bool             // fork: plan soft stop running at min current until pv disable delay
 	planLocked       PlanLock         // locked plan

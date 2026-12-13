@@ -63,6 +63,8 @@ With a band > 0 the (non-optimizer) planner follows its slots strictly and softe
   current and runs `Disable.Delay`. A re-activated plan returns to full power; a price above
   the band, an undefined rate (demand window) or a reached goal escalate to a hard stop.
   Logic lives in the fork-only `loadpoint_plan_softstop.go`; Update has two hook lines.
+- **Final slot hard stop** — the end of the plan's last slot (`planFinalSlot`, no later slot
+  to bridge to) always stops hard, never soft.
 - **Circuit limit ignored** for plan power (`EffectiveMaxPower`, `circuitMaxPower` commented out).
 - Documented (commented out) in `evcc.dist.yaml` under the loadpoint's `disable:` block.
 - `planner.WithClock` (fork-only `core/planner/options.go`) makes the planner testable on a
