@@ -421,6 +421,9 @@ func (site *Site) loadpointRequest(lp loadpoint.API, minLen int, firstSlotDurati
 		demand, hold = applyPlannerPlan(lp, demand, bat.SInitial, minLen)
 	}
 
+	// fork: no vehicle demand in planner gaps (demand windows) priced at the fallback rate
+	zeroDemandAtFallbackRate(demand, planner)
+
 	if demand != nil {
 		// after prorate, so the shortened first slot counts with the energy it really carries
 		bat.PDemand = clearDemandWhenFull(prorate(demand, firstSlotDuration), bat.SMax-bat.SInitial)
@@ -1383,6 +1386,17 @@ func batterySocGoalSlots(sgoal []float32, timestamps []time.Time, loc *time.Loca
 	}
 
 	return sgoal
+}
+
+// zeroDemandAtFallbackRate (fork) clears the vehicle demand in slots priced at or above the
+// planner rate fallback- a missing planner rate or one set to the fallback. The fixed demand
+// would otherwise plan the home battery to cover the vehicle in a demand window.
+func zeroDemandAtFallbackRate(demand []float32, planner api.Rates) {
+	for i := range min(len(demand), len(planner)) {
+		if planner[i].Value >= plannerRateFallback {
+			demand[i] = 0
+		}
+	}
 }
 
 // fillMissingRateSlots returns rates padded to maxLen slots. Slots without a
