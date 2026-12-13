@@ -118,6 +118,7 @@ func TestPlannerActiveStrictSlots(t *testing.T) {
 	clck.Set(start.Add(13 * time.Minute))
 	assert.True(t, lp.plannerActive(rates), "short slot remainder")
 	assert.Equal(t, 0.12, lp.planRefPrice, "reference is the plan's max slot price")
+	assert.False(t, lp.planFinalSlot, "later slots follow")
 
 	// expensive slot between planned slots stops the plan
 	clck.Set(start.Add(15*time.Minute + 10*time.Second))
@@ -132,6 +133,33 @@ func TestPlannerActiveStrictSlots(t *testing.T) {
 	// next slot
 	clck.Set(start.Add(30*time.Minute + 10*time.Second))
 	assert.True(t, lp.plannerActive(rates), "next slot")
+}
+
+func TestPlanHasLaterSlot(t *testing.T) {
+	start := clock.NewMock().Now()
+	plan := slotRates(start, 0.10, 0.10)
+	gap := api.Rates{plan[0], slotRates(start.Add(time.Hour), 0.10)[0]}
+
+	assert.True(t, planHasLaterSlot(plan[0], plan), "adjacent slot")
+	assert.True(t, planHasLaterSlot(gap[0], gap), "slot after gap")
+	assert.False(t, planHasLaterSlot(plan[1], plan), "final slot")
+}
+
+// TestPlanSoftStopFinalSlot verifies that the end of the plan's final slot stops
+// hard even with the price within the band
+func TestPlanSoftStopFinalSlot(t *testing.T) {
+	clck := clock.NewMock()
+	rates := slotRates(clck.Now(), 0.10)
+	lp := newSoftStopLoadpoint(t, clck, &rates)
+	lp.planRefPrice = 0.12
+	lp.planFinalSlot = true
+
+	lp.elapsePVTimer()
+	lp.planSoftStopCharging(true)
+	lp.planSoftStopUpdate(api.ModeSmart, rates)
+
+	assert.False(t, lp.planSoftStop)
+	assert.Equal(t, elapsed, lp.pvTimer)
 }
 
 // TestPlannerActiveUpstream verifies that without a soft stop band the planner
