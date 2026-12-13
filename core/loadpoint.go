@@ -177,8 +177,9 @@ type Loadpoint struct {
 	planActive       bool             // charge plan exists and has a currently active slot
 	planOverrunSent  bool             // notification has been sent already
 	planRefPrice     float64          // fork: highest slot price of the active plan, soft stop reference
-	planCharging     bool             // fork: last cycle was charged by the planner
-	planSoftStop     bool             // fork: plan soft stop running at min current until pv disable delay
+	planFinalSlot    bool             // fork: the plan's active slot has no later slot
+	planCharging     softStopSource   // fork: last cycle was charged by the planner or smart cost
+	planSoftStop     softStopSource   // fork: soft stop running at min current until pv disable delay
 	planLocked       PlanLock         // locked plan
 
 	// optimizer
@@ -2728,8 +2729,9 @@ NO_DIM:
 	minSocNotReached := lp.minSocNotReached()
 	lp.publish(keys.MinSocNotReached, minSocNotReached)
 
-	// fork: hand a marginal plan stop over to the pv disable countdown
-	if !minSocNotReached && !plannerActive {
+	// fork: hand a marginal plan or smart cost stop over to the pv disable countdown
+	smartCostCharging := mode == api.ModeSmart && suggestion == nil && smartCostActive && !lateChargingHold
+	if !minSocNotReached && !plannerActive && !smartCostCharging {
 		lp.planSoftStopUpdate(mode, consumption)
 	}
 
@@ -2766,7 +2768,11 @@ NO_DIM:
 	case minSocNotReached || plannerActive:
 		err = lp.fastCharging()
 		lp.elapsePVTimer() // let PV mode disable immediately afterwards
-		lp.planSoftStopCharging(plannerActive && suggestion == nil)
+		if plannerActive && suggestion == nil {
+			lp.planSoftStopCharging(softStopPlan)
+		} else {
+			lp.planSoftStopCharging(softStopNone)
+		}
 
 	// continuing at the next slot's power avoids switching phases for the gap only
 	case planGap:
@@ -2808,6 +2814,7 @@ NO_DIM:
 			lp.log.DEBUG.Printf("smart consumption active: %.2f", rate.Value)
 			err = lp.fastCharging()
 			lp.elapsePVTimer() // let PV mode disable immediately afterwards
+			lp.planSoftStopCharging(softStopSmartCost)
 			break
 		}
 

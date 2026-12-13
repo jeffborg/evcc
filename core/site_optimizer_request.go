@@ -29,6 +29,12 @@ const optimizerDecaySlots = 4
 // plannerRateFallback is the fallback EUR/MWh used for planner slots with no forecast
 const plannerRateFallback = 20
 
+// optimizerIgnoreGridCharging (fork) leaves the vehicle's grid charging out of the request: mode now,
+// smart cost and planner charging are not fixed vehicle demand, and the vehicle only absorbs surplus.
+// The planner rate fallback prices gaps (demand windows) high so the home battery is kept for them,
+// a fixed vehicle demand there would plan the battery to cover the vehicle instead.
+const optimizerIgnoreGridCharging = true
+
 type requestDetails struct {
 	Timestamps     []time.Time     `json:"timestamp"`
 	BatteryDetails []batteryDetail `json:"batteryDetails"`
@@ -400,6 +406,10 @@ func (site *Site) loadpointRequest(lp loadpoint.API, minLen int, firstSlotDurati
 	case api.ModeNow:
 		// forced max charging
 		demand = continuousDemand(lp, minLen)
+		if optimizerIgnoreGridCharging && !automatic {
+			// fork: grid charging, not modelled- the loadpoint is skipped
+			bat.CMax, bat.PDemand, demand = 0, nil, nil
+		}
 
 	case api.ModeSmart:
 		if lp.GetAlwaysCharge().Active() {
@@ -407,7 +417,9 @@ func (site *Site) loadpointRequest(lp loadpoint.API, minLen int, firstSlotDurati
 			demand = continuousDemand(lp, minLen)
 		}
 		// add smartcost limit, precondition and plan goal, if configured
-		demand = applySmartCostLimit(lp, demand, planner, minLen)
+		if !optimizerIgnoreGridCharging || automatic {
+			demand = applySmartCostLimit(lp, demand, planner, minLen)
+		}
 		if automatic {
 			held, start := lateChargingWindow(lp, bat.SInitial, time.Now())
 			site.applyPlanGoal(lp, &bat, minLen, held, start)
@@ -417,8 +429,13 @@ func (site *Site) loadpointRequest(lp loadpoint.API, minLen int, firstSlotDurati
 
 	// the loadpoint follows its own planner in any mode, which the optimizer must not reschedule
 	var hold int
-	if lp.GetMode() != api.ModeOff && !automatic {
+	if lp.GetMode() != api.ModeOff && !automatic && !optimizerIgnoreGridCharging {
 		demand, hold = applyPlannerPlan(lp, demand, bat.SInitial, minLen)
+	}
+
+	// fork: evcc decides grid charging itself, the optimizer only plans surplus into the vehicle
+	if optimizerIgnoreGridCharging && !automatic {
+		bat.ChargeFromGrid = false
 	}
 
 	if demand != nil {

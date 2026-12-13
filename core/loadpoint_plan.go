@@ -325,6 +325,7 @@ func (lp *Loadpoint) plannerActive(plannerRates ...api.Rates) (active bool) {
 		// no short slot deferral. Marginal stops are softened at min current instead.
 		if lp.planSoftStopEnabled() {
 			lp.planRefPrice = planMaxPrice(plan)
+			lp.planFinalSlot = !planHasLaterSlot(activeSlot, plan)
 		} else if slotRemaining := lp.clock.Until(activeSlot.End); !lp.planActive && slotRemaining < tariff.SlotDuration-time.Minute && planner.SlotHasLaterSuccessor(activeSlot, plan) {
 			// short slots cost an extra start/stop cycle, defer them if a later slot follows anyway
 			lp.log.DEBUG.Printf("plan: slot too short- ignoring remaining %v", slotRemaining.Round(time.Second))
