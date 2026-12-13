@@ -36,12 +36,9 @@ Upstream now ships its own optimizer; the fork layers these on top of it:
   separate MQTT topics into one consistent run; the pending-run check runs *before* re-arming
   so a steady price stream can't starve it. Runs are single-flight (`optimizerMu` +
   `optimizerPending` + `rerunIfPending`) — a trigger during a run queues exactly one re-run.
-- **Vehicle grid charging ignored** (`optimizerIgnoreGridCharging`, `site_optimizer_request.go`).
-  Without automatic loadpoints, mode now (loadpoint skipped), smart cost and planner charging are
-  **not** fixed vehicle demand, and the vehicle gets `ChargeFromGrid=false` — the optimizer only
-  plans surplus into it. Stops the `plannerRateFallback` gaps from planning the home battery to
-  cover the car. `fixedDemandModelled()` returns false, so battery-automatic holds discharge
-  while the car grid-charges.
+- **No vehicle demand in fallback slots** (`zeroDemandAtFallbackRate`). The car's fixed demand
+  (mode now, smart cost, planner) is zeroed in slots priced at/above `plannerRateFallback`
+  (planner gap or rate set to 20), so a demand window doesn't plan the home battery to cover the car.
 - **`batteryPower` default `10000`** W (upstream 6000).
 - Runs against a self-hosted optimizer (`OPTIMIZER_URI`).
 

@@ -721,6 +721,5 @@ func TestFixedDemandModelledEnergyPlan(t *testing.T) {
 
 	lp.planTime = time.Now().Add(time.Hour)
 	lp.planEnergy = 5
-	// fork: optimizerIgnoreGridCharging leaves the plan out of the request
-	assert.Equal(t, !optimizerIgnoreGridCharging, lp.fixedDemandModelled())
+	assert.True(t, lp.fixedDemandModelled())
 }

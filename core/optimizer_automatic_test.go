@@ -515,10 +515,9 @@ func TestBatteryModeFixedDemandModelled(t *testing.T) {
 		minSoc     int
 		res        api.BatteryMode
 	}{
-		// fork: optimizerIgnoreGridCharging leaves grid charging out of the request, the battery holds for it
-		{"smart cost", api.ModeSmart, false, 0, api.BatteryHoldDischarge},
-		{"fast", api.ModeNow, false, 0, api.BatteryHoldDischarge},
-		{"plan", api.ModeSmart, true, 0, api.BatteryHoldDischarge},
+		{"smart cost", api.ModeSmart, false, 0, api.BatteryDischarge},
+		{"fast", api.ModeNow, false, 0, api.BatteryDischarge},
+		{"plan", api.ModeSmart, true, 0, api.BatteryDischarge},
 		{"min soc", api.ModeSmart, false, 80, api.BatteryHoldDischarge},
 	} {
 		lp := NewLoadpoint(util.NewLogger("foo"), nil)
