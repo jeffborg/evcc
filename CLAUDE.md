@@ -36,6 +36,9 @@ Upstream now ships its own optimizer; the fork layers these on top of it:
   separate MQTT topics into one consistent run; the pending-run check runs *before* re-arming
   so a steady price stream can't starve it. Runs are single-flight (`optimizerMu` +
   `optimizerPending` + `rerunIfPending`) — a trigger during a run queues exactly one re-run.
+- **No vehicle demand in fallback slots** (`zeroDemandAtFallbackRate`). The car's fixed demand
+  (mode now, smart cost, planner) is zeroed in slots priced at/above `plannerRateFallback`
+  (planner gap or rate set to 20), so a demand window doesn't plan the home battery to cover the car.
 - **`batteryPower` default `10000`** W (upstream 6000).
 - Runs against a self-hosted optimizer (`OPTIMIZER_URI`).
 
@@ -60,6 +63,11 @@ With a band > 0 the (non-optimizer) planner follows its slots strictly and softe
   current and runs `Disable.Delay`. A re-activated plan returns to full power; a price above
   the band, an undefined rate (demand window) or a reached goal escalate to a hard stop.
   Logic lives in the fork-only `loadpoint_plan_softstop.go`; Update has two hook lines.
+- **Final slot hard stop** — the end of the plan's last slot (`planFinalSlot`, no later slot
+  to bridge to) always stops hard, never soft.
+- **Smart cost soft stop** — the same band applies when smart cost charging ends, with the
+  smart cost limit as reference (`softStopSmartCost`); a removed limit or price above the band
+  stops hard.
 - **Circuit limit ignored** for plan power (`EffectiveMaxPower`, `circuitMaxPower` commented out).
 - Documented (commented out) in `evcc.dist.yaml` under the loadpoint's `disable:` block.
 - `planner.WithClock` (fork-only `core/planner/options.go`) makes the planner testable on a
