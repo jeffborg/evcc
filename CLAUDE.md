@@ -32,7 +32,9 @@ Upstream now ships its own optimizer; the fork layers these on top of it:
   upstream's configurable site time zone; the per-plan `tz` field was dropped upstream).
 - **Tariff-change trigger** — the site update loop re-runs the optimizer when the
   **planner or feedin** rates change (fnv fingerprint in `optimizerTariffsChanged`), not just
-  once per 15-min slot. A **one-cycle settle** (`optimizerTariffDirty`) coalesces the two
+  once per 15-min slot. The gate is checked every 2s by a fork-only `optimizerWatch` goroutine
+  (started in `Run`), on top of upstream's once-per-loadpoint-cycle call, so pickup does not
+  scale with site interval × loadpoints. A **one-call settle** (`optimizerTariffDirty`) coalesces the two
   separate MQTT topics into one consistent run; the pending-run check runs *before* re-arming
   so a steady price stream can't starve it. Runs are single-flight (`optimizerMu` +
   `optimizerPending` + `rerunIfPending`) — a trigger during a run queues exactly one re-run.

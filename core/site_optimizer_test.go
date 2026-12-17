@@ -128,6 +128,65 @@ func TestOptimizerPerCycleGating(t *testing.T) {
 	assert.Equal(t, updated, site.optimizer.updated, "throttled cycle must not run the optimizer")
 }
 
+// TestOptimizerWatchRunsOnPriceChange verifies optimizerWatch picks up a price change
+// on its own cadence, independent of the site loop, and stops when stopC closes.
+func TestOptimizerWatchRunsOnPriceChange(t *testing.T) {
+	// enable the optimizer so optimizerUpdateAsync runs its body; sponsorship comes
+	// from TestMain, see TestOptimizerTriggerNotDroppedDuringRun
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	settings.SetBool(keys.Experimental, true)
+	settings.SetBool(keys.Optimizer, true)
+	t.Cleanup(func() {
+		settings.SetBool(keys.Experimental, false)
+		settings.SetBool(keys.Optimizer, false)
+	})
+
+	start := time.Now().Truncate(time.Hour)
+	rate := func(v float64) api.Rates {
+		return api.Rates{{Start: start, End: start.Add(tariff.SlotDuration), Value: v}}
+	}
+	planner := &fakeRatesTariff{rates: rate(0.20)}
+	feedin := &fakeRatesTariff{rates: rate(0.10)}
+	site := &Site{log: util.NewLogger("test"), tariffs: &tariff.Tariffs{Planner: planner, FeedIn: feedin}}
+
+	// current prices already seen and a recent run, so only a price change can trigger
+	site.optimizerTariffsChanged()
+	site.optimizer.updated = time.Now()
+
+	stopC := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		site.optimizerWatch(stopC, 10*time.Millisecond)
+		close(done)
+	}()
+
+	updated := func() time.Time {
+		site.optimizer.mu.Lock()
+		defer site.optimizer.mu.Unlock()
+		return site.optimizer.updated
+	}
+
+	// unchanged prices are held back by the interval backstop
+	before := updated()
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, before, updated(), "unchanged prices must not run the optimizer")
+
+	// rates are read under the optimizer mutex
+	site.optimizer.mu.Lock()
+	planner.rates = rate(0.30)
+	site.optimizer.mu.Unlock()
+
+	assert.Eventually(t, func() bool { return updated().After(before) },
+		time.Second, 5*time.Millisecond, "price change must run the optimizer within a few watch ticks")
+
+	close(stopC)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("optimizerWatch did not stop")
+	}
+}
+
 // TestOptimizerSettingsPersistRoundTrip is a regression guard for the boot-restore
 // bug: recurring battery SoC goals and manual PA are persisted, so the read-back
 // path (loadBatteryOptimizerSocGoals / settings.Float, wired into restoreSettings)

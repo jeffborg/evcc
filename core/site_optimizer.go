@@ -153,6 +153,28 @@ var errOptimizerNotReady = errors.New("battery measurements not ready")
 // only need one run per slot.
 const optimizerInterval = 5 * time.Minute
 
+// optimizerWatchInterval is the optimizer gate's check cadence: price changes and the
+// interval backstop. It is independent of the site interval and the loadpoint count, so a
+// new price is picked up within seconds rather than once per loadpoint cycle.
+const optimizerWatchInterval = 2 * time.Second
+
+// optimizerWatch checks the optimizer gate every interval until stopC is closed. The call
+// is synchronous so a slow sponsor/settings check or a running solve can't pile up goroutines.
+func (site *Site) optimizerWatch(stopC <-chan struct{}, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		site.optimizerUpdateAsync(false)
+
+		select {
+		case <-ticker.C:
+		case <-stopC:
+			return
+		}
+	}
+}
+
 // optimizerTrigger starts optimizerUpdateAsync in the background. Gating before
 // spawning keeps an inactive optimizer from leaving goroutines behind. With force
 // it bypasses the slot gate, so a changed setting or a new price takes effect
@@ -191,10 +213,10 @@ func (site *Site) optimizerTariffsChanged() bool {
 
 // optimizerUpdateAsync runs the optimizer unless the last run is younger than
 // the mode's interval. Pass force to run regardless, e.g. when a changed setting
-// should take effect immediately. The regular per-cycle call (force=false) also
-// self-gates on the price inputs: it re-runs immediately when planner+feedin
-// rates change (deferring a single cycle first so both - separate MQTT topics -
-// settle) and otherwise runs at most once per interval (the slot backstop). It
+// should take effect immediately. The regular calls (force=false, from optimizerWatch
+// and the loadpoint loop) self-gate on the price inputs: they re-run when
+// planner+feedin rates change (deferring a single call first so both - separate
+// MQTT topics - settle) and otherwise at most once per interval (the backstop). It
 // is a no-op when the optimizer is not active. A forced trigger during a running
 // update re-runs once that update has finished.
 func (site *Site) optimizerUpdateAsync(force bool) {
@@ -221,22 +243,22 @@ func (site *Site) optimizerUpdateAsync(force bool) {
 	}
 
 	if force {
-		// forced run: keep the gate open so a not-ready run is retried next cycle
+		// forced run: keep the gate open so a not-ready run is retried next call
 		site.optimizer.updated = time.Time{}
 	} else {
-		// regular per-cycle call: gate on price changes and the interval backstop. All
+		// regular call: gate on price changes and the interval backstop. All
 		// tariff state (dirty flag, fingerprint) is read/written only here, under the
 		// optimizer mutex, so it needs no separate synchronization.
 		switch {
 		case site.optimizer.tariffDirty:
-			// a price change was pending from the previous cycle: run it now. The
+			// a price change was pending from the previous call: run it now. The
 			// run reads the latest planner+feedin at execution time, so a change
-			// also landing this cycle is captured and both topics stay consistent.
-			// Zero the gate so a not-ready run is retried on the next cycle.
+			// also landing this call is captured and both topics stay consistent.
+			// Zero the gate so a not-ready run is retried on the next call.
 			site.optimizer.tariffDirty = false
 			site.optimizer.updated = time.Time{}
 		case site.optimizerTariffsChanged():
-			// first change of a burst: defer one cycle so planner and feedin
+			// first change of a burst: defer one call so planner and feedin
 			// (separate MQTT topics) both settle, then run via the case above.
 			site.optimizer.tariffDirty = true
 			return
@@ -355,7 +377,7 @@ type optimizerState struct {
 
 	// guarded by mu, read/written only by optimizerUpdateAsync
 	tariffHash  uint64 // fingerprint of the planner+feedin rates last seen by the update loop
-	tariffDirty bool   // a tariff change is pending; deferred one cycle so planner+feedin settle
+	tariffDirty bool   // a tariff change is pending; deferred one call so planner+feedin settle
 
 	// guarded by the site lock
 	suggestions       map[string]types.Suggestion // suggestions by device key
