@@ -1672,6 +1672,8 @@ func (site *Site) Run(stopC chan struct{}, interval time.Duration) {
 	loadpointChan := make(chan updater)
 	if site.IsConfigured() {
 		go site.loopLoadpoints(loadpointChan)
+		// fork: price changes reach the optimizer within seconds, not once per loadpoint cycle
+		go site.optimizerWatch(stopC, optimizerWatchInterval)
 	}
 
 	site.update(<-loadpointChan) // start immediately

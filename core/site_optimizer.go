@@ -153,6 +153,28 @@ var errOptimizerNotReady = errors.New("battery measurements not ready")
 // only need one run per slot.
 const optimizerInterval = 5 * time.Minute
 
+// optimizerWatchInterval is the optimizer gate's check cadence: price changes and the
+// interval backstop. It is independent of the site interval and the loadpoint count, so a
+// new price is picked up within seconds rather than once per loadpoint cycle.
+const optimizerWatchInterval = 2 * time.Second
+
+// optimizerWatch checks the optimizer gate every interval until stopC is closed. The call
+// is synchronous so a slow sponsor/settings check or a running solve can't pile up goroutines.
+func (site *Site) optimizerWatch(stopC <-chan struct{}, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		site.optimizerUpdateAsync(false)
+
+		select {
+		case <-ticker.C:
+		case <-stopC:
+			return
+		}
+	}
+}
+
 // optimizerTrigger starts optimizerUpdateAsync in the background. Gating before
 // spawning keeps an inactive optimizer from leaving goroutines behind. With force
 // it bypasses the slot gate, so a changed setting or a new price takes effect
