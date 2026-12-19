@@ -110,6 +110,9 @@ type Loadpoint struct {
 	Enable, Disable loadpoint.ThresholdConfig
 	Ui              loadpoint.UIConfig // display-only, not used in control logic
 
+	// fork: plan soft stop band relative to the plan's max slot price, 0 keeps upstream planner behaviour
+	PlanSoftStopBand float64 `mapstructure:"planSoftStopBand"`
+
 	// from yaml
 	DefaultMode     api.ChargeMode `mapstructure:"mode"`            // Default charge mode, used for disconnect
 	Title           string         `mapstructure:"title"`           // UI title
@@ -176,6 +179,10 @@ type Loadpoint struct {
 	criticalSlotEnd  time.Time        // optimizer: deadline critical verdict held until
 	planActive       bool             // charge plan exists and has a currently active slot
 	planOverrunSent  bool             // notification has been sent already
+	planRefPrice     float64          // fork: highest slot price of the active plan, soft stop reference
+	planFinalSlot    bool             // fork: the plan's active slot has no later slot
+	planCharging     softStopSource   // fork: last cycle was charged by the planner or smart cost
+	planSoftStop     softStopSource   // fork: soft stop running at min current until pv disable delay
 	planLocked       PlanLock         // locked plan
 
 	// optimizer
@@ -2771,7 +2778,7 @@ NO_DIM:
 	lp.publish(keys.OptimizerControlled, lp.optimizerControlled())
 
 	// update and publish plan without being short-circuited by modes etc.
-	plannerActive := lp.plannerActive()
+	plannerActive := lp.plannerActive(consumption)
 
 	// the optimizer schedules the plan itself, the planner only backstops it.
 	// A stalled optimizer has no suggestion and releases the planner again.
@@ -2791,6 +2798,12 @@ NO_DIM:
 	// update and publish min soc not reached state
 	minSocNotReached := lp.minSocNotReached()
 	lp.publish(keys.MinSocNotReached, minSocNotReached)
+
+	// fork: hand a marginal plan or smart cost stop over to the pv disable countdown
+	smartCostCharging := mode == api.ModeSmart && suggestion == nil && smartCostActive && !lateChargingHold
+	if !minSocNotReached && !plannerActive && !smartCostCharging {
+		lp.planSoftStopUpdate(mode, consumption)
+	}
 
 	// execute loading strategy
 	switch {
@@ -2825,6 +2838,11 @@ NO_DIM:
 	case minSocNotReached || plannerActive:
 		err = lp.fastCharging()
 		lp.elapsePVTimer() // let PV mode disable immediately afterwards
+		if plannerActive && suggestion == nil {
+			lp.planSoftStopCharging(softStopPlan)
+		} else {
+			lp.planSoftStopCharging(softStopNone)
+		}
 
 	// continuing at the next slot's power avoids switching phases for the gap only
 	case planGap:
@@ -2866,6 +2884,7 @@ NO_DIM:
 			lp.log.DEBUG.Printf("smart consumption active: %.2f", rate.Value)
 			err = lp.fastCharging()
 			lp.elapsePVTimer() // let PV mode disable immediately afterwards
+			lp.planSoftStopCharging(softStopSmartCost)
 			break
 		}
 
