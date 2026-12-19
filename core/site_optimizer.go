@@ -134,18 +134,28 @@ func (site *Site) batteryAction() string {
 }
 
 func optimizerURI() string {
-	return cmp.Or(os.Getenv("OPTIMIZER_URI"), OPTIMIZER_URI)
+	uri := strings.TrimRight(strings.TrimSpace(os.Getenv("OPTIMIZER_URI")), "/")
+	return cmp.Or(uri, OPTIMIZER_URI)
 }
 
-// optimizerAuth adds the sponsor token for the hosted optimizer only, a custom OPTIMIZER_URI must not receive it
+// OptimizerSelfHosted reports whether evcc uses a custom OPTIMIZER_URI instead of optimizer.evcc.io.
+func OptimizerSelfHosted() bool {
+	return optimizerURI() != OPTIMIZER_URI
+}
+
+// optimizerAuth adds the sponsor token for optimizer.evcc.io only; a custom OPTIMIZER_URI must not receive it
 func optimizerAuth(req *http.Request) {
-	if optimizerURI() == OPTIMIZER_URI && sponsor.IsAuthorizedForApi() {
+	if !OptimizerSelfHosted() &&
+		req.URL != nil &&
+		req.URL.Scheme == "https" &&
+		req.URL.Host == "optimizer.evcc.io" &&
+		sponsor.IsAuthorizedForApi() {
 		req.Header.Set("Authorization", "Bearer "+sponsor.Token())
 	}
 }
 
-// errOptimizerNotReady means battery measurements aren't available yet (e.g. at
-// startup); the slot gate is left open so the next cycle retries.
+// errOptimizerNotReady means battery measurements or a vehicle SoC aren't available
+// yet (e.g. at startup); the slot gate is left open so the next cycle retries.
 var errOptimizerNotReady = errors.New("battery measurements not ready")
 
 // optimizerInterval is the minimum gap between runs in automatic mode. The gate is
@@ -181,7 +191,7 @@ func (site *Site) optimizerWatch(stopC <-chan struct{}, interval time.Duration) 
 // without waiting for the next slot; it is single-flight, a forced trigger during
 // a run is never lost but re-runs afterwards (see optimizerUnlock).
 func (site *Site) optimizerTrigger(force bool) {
-	if sponsor.IsAuthorized() && optimizerEnabled() {
+	if optimizerEnabled() {
 		go site.optimizerUpdateAsync(force)
 	}
 }
@@ -220,7 +230,7 @@ func (site *Site) optimizerTariffsChanged() bool {
 // is a no-op when the optimizer is not active. A forced trigger during a running
 // update re-runs once that update has finished.
 func (site *Site) optimizerUpdateAsync(force bool) {
-	if !sponsor.IsAuthorized() || !optimizerEnabled() {
+	if !optimizerEnabled() {
 		return
 	}
 
@@ -340,7 +350,7 @@ func (site *Site) optimizerUpdate(battery []types.Measurement) error {
 		Req:     req,
 		Res:     *resp.JSON200,
 		Details: details,
-		Hosted:  optimizerURI() == OPTIMIZER_URI,
+		Hosted:  !OptimizerSelfHosted(),
 	}
 
 	site.Lock()
