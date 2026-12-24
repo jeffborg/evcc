@@ -1294,12 +1294,15 @@ func (lp *Loadpoint) minSocNotReached() bool {
 		return active
 	}
 
-	v := lp.GetVehicle()
+	v, estimator := lp.getVehicleAndSocEstimator()
 	if v == nil {
 		return false
 	}
 
 	minEnergy := v.Capacity() * float64(minSoc) * 10 / soc.ChargeEfficiency
+	if estimator != nil {
+		minEnergy = estimator.VirtualCapacity() * float64(minSoc) / 100
+	}
 	return minEnergy > 0 && lp.getChargedEnergy() < minEnergy
 }
 
@@ -2223,6 +2226,11 @@ func (lp *Loadpoint) pvEnableScalePhases(phases int) bool {
 	return err == nil
 }
 
+// scalePhasesToSurplus switches a disabled charger to the phases pv charging would start on
+func (lp *Loadpoint) scalePhasesToSurplus(sitePower, batteryPower float64) {
+	lp.pvEnableScalePhases(lp.pvEnablePhases(sitePower, batteryPower, lp.effectiveMinCurrent(), lp.effectiveMaxCurrent()))
+}
+
 // UpdateChargePowerAndCurrents updates charge meter power and currents for load management
 func (lp *Loadpoint) UpdateChargePowerAndCurrents() float64 {
 	power, err := backoff.RetryWithData(lp.chargeMeter.CurrentPower, modbus.Backoff())
@@ -2829,6 +2837,10 @@ NO_DIM:
 
 	// welcome charge takes precedence over mode and limits
 	case lp.welcomeActive():
+		// start on the phases the surplus allows, unless fast charging follows
+		if mode != api.ModeNow && !minSocNotReached && !plannerActive {
+			lp.scalePhasesToSurplus(sitePower, batteryPower)
+		}
 		err = lp.setLimit(lp.effectiveMinCurrent())
 
 	case mode == api.ModeOff:
@@ -2916,7 +2928,7 @@ NO_DIM:
 
 		if targetCurrent == 0 && lp.vehicleClimateActive() {
 			// climater keep-alive starts on the phases pv charging would start on
-			lp.pvEnableScalePhases(lp.pvEnablePhases(sitePower, batteryPower, lp.effectiveMinCurrent(), lp.effectiveMaxCurrent()))
+			lp.scalePhasesToSurplus(sitePower, batteryPower)
 			targetCurrent = lp.effectiveMinCurrent()
 		}
 

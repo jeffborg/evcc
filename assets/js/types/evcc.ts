@@ -368,6 +368,8 @@ export interface State {
   statistics?: Statistics;
   /** Authentication is disabled. */
   authDisabled?: boolean;
+  /** Network services disabled by flag or environment variable. */
+  disabledServices?: string[];
   /** Path of the evcc configuration file. */
   config?: string;
   /** Path of the evcc database. */
@@ -1024,6 +1026,7 @@ export enum CHARGER_STATUS_REASON {
   UNKNOWN = "unknown",
   WAITING_FOR_AUTHORIZATION = "waitingforauthorization",
   DISCONNECT_REQUIRED = "disconnectrequired",
+  WAITING_FOR_CHARGER = "waitingforcharger",
 }
 
 export enum LOADPOINT_TYPE {

@@ -395,13 +395,7 @@ func (site *Site) Boot(log *util.Logger, loadpoints []*Loadpoint, tariffs *tarif
 	}
 
 	// revert battery mode on shutdown
-	shutdown.Register(func() {
-		if mode := site.GetBatteryMode(); batteryModeModified(mode) {
-			if err := site.applyBatteryMode(api.BatteryNormal); err != nil {
-				site.log.ERROR.Println("battery mode:", err)
-			}
-		}
-	})
+	shutdown.Register(site.revertBatteryMode)
 
 	return nil
 }
@@ -838,7 +832,7 @@ func (site *Site) updateBatteryMeters() {
 				if bc, ok := api.Cap[api.BatteryCapacity](meter); ok {
 					if capacity, err := bc.Capacity(); err == nil {
 						mm[i].Capacity = new(capacity)
-					} else {
+					} else if !errors.Is(err, api.ErrNotAvailable) {
 						site.log.ERROR.Printf("battery %d capacity: %v", i+1, err)
 					}
 				}
