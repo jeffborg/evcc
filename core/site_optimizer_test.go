@@ -2382,6 +2382,24 @@ func TestOptimizerAuth(t *testing.T) {
 	}
 }
 
+func TestCurrentRatesOutdated(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	now := time.Now()
+	rr := api.Rates{
+		{Start: now.Add(-time.Hour), End: now.Add(-time.Minute), Value: 1},
+		{Start: now.Add(-time.Minute), End: now.Add(time.Hour), Value: 2},
+	}
+
+	outdated := api.NewMockTariff(ctrl)
+	outdated.EXPECT().Rates().Return(rr, api.ErrOutdated)
+	assert.Equal(t, rr[1:], currentRates(outdated), "outdated rates still usable")
+
+	failed := api.NewMockTariff(ctrl)
+	failed.EXPECT().Rates().Return(rr, errors.New("foo"))
+	assert.Empty(t, currentRates(failed))
+}
+
 // TestBatteryPlanGoals guards that reserve goals are shown at the end of the slot that enforces them
 func TestBatteryPlanGoals(t *testing.T) {
 	loc := time.UTC
