@@ -33,6 +33,7 @@ export interface SocChartEntry {
 	title: string;
 	capacity: number; // kWh
 	color: string;
+	type?: string; // vehicle or battery
 	planGoals?: { time: string; soc: number }[];
 }
 
@@ -97,9 +98,10 @@ export default defineComponent({
 			const color = (this.filled && this.visibleLines[0]?.entry.color) || colors.muted || "";
 			return [{ label: "Plan goals", color, value: "", type: "outline" }];
 		},
-		// only where a later goal waits for the first
+		// only where a later vehicle goal waits for the first, battery reserve goals are all planned
 		laterGoalsHint(): string {
-			if (!this.visibleLines.some((l) => l.goals.length > 1)) return "";
+			const waiting = (l: SocLine) => l.entry.type === "vehicle" && l.goals.length > 1;
+			if (!this.visibleLines.some(waiting)) return "";
 			return "For now, only the first goal is planned. The plan will adapt once it has passed.";
 		},
 		chartOption(): Record<string, unknown> {
