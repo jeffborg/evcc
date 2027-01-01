@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -37,6 +38,21 @@ func (h *sunspecHandler) HandleHoldingRegisters(req *mbserver.HoldingRegistersRe
 	return res, nil
 }
 
+// acceptListener closes done when the accept loop ends
+type acceptListener struct {
+	net.Listener
+	done chan struct{}
+}
+
+func (l *acceptListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		close(l.done)
+		runtime.Goexit()
+	}
+	return conn, nil
+}
+
 // serveSunspec serves a device with models 124 and 802
 func serveSunspec(t *testing.T) (*sunspecHandler, string) {
 	t.Helper()
@@ -46,13 +62,19 @@ func serveSunspec(t *testing.T) (*sunspecHandler, string) {
 
 	l, err := net.Listen("tcp", "localhost:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = l.Close() })
 
 	h := &sunspecHandler{slab: slab}
 	srv, err := mbserver.New(h)
 	require.NoError(t, err)
-	require.NoError(t, srv.Start(l))
-	t.Cleanup(func() { _ = srv.Stop() })
+
+	al := &acceptListener{Listener: l, done: make(chan struct{})}
+	require.NoError(t, srv.Start(al))
+	t.Cleanup(func() {
+		// Stop panics if the accept loop is still running
+		_ = l.Close()
+		<-al.done
+		_ = srv.Stop()
+	})
 
 	return h, l.Addr().String()
 }
