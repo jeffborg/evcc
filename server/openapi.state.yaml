@@ -244,7 +244,7 @@ components:
           type: number
           nullable: true
         solarAdjusted:
-          description: Solar forecast is adjusted to real production data (experimental).
+          description: Solar forecast is adjusted to real production data.
           type: boolean
         batteryGridChargeLimit:
           description: Price or emission limit for charging the home battery from grid.
@@ -740,7 +740,7 @@ components:
           items:
             $ref: "#/components/schemas/ForecastSlot"
         solar:
-          description: Solar production forecast. Expected power over time.
+          description: Solar production forecast. Expected power over time. Adjusted to real production data if enabled.
           type: array
           items:
             $ref: "#/components/schemas/TimeseriesEntry"
@@ -1917,7 +1917,7 @@ components:
           description: Correction factor applied to the forecast based on past production.
           type: number
         days:
-          description: Expected production per day, starting today.
+          description: Expected production per day, starting today. Adjusted to real production data if enabled.
           type: array
           items:
             $ref: "#/components/schemas/EnergyByDay"

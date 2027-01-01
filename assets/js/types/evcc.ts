@@ -335,7 +335,7 @@ export interface State {
   batteryGridDischarge?: boolean;
   /** Optional manual p_a override for the optimizer (currency/kWh). */
   optimizerManualPA?: number | null;
-  /** Solar forecast is adjusted to real production data (experimental). */
+  /** Solar forecast is adjusted to real production data. */
   solarAdjusted?: boolean;
   /** Price or emission limit for charging the home battery from grid. */
   batteryGridChargeLimit?: number | null;
@@ -530,6 +530,7 @@ export interface Entity<C = never> {
   id: number;
   config: Config | C;
   deviceDisable?: boolean;
+  deprecated?: boolean;
 }
 
 export enum ConfigType {
@@ -1514,7 +1515,7 @@ export interface EnergyByDay {
 export interface SolarDetails {
   /** Correction factor applied to the forecast based on past production. */
   scale?: number;
-  /** Expected production per day, starting today. */
+  /** Expected production per day, starting today. Adjusted to real production data if enabled. */
   days?: EnergyByDay[];
 }
 
@@ -1524,7 +1525,7 @@ export interface Forecast {
   grid?: ForecastSlot[];
   /** CO₂ emission forecast in g/kWh per time slot. */
   co2?: ForecastSlot[];
-  /** Solar production forecast. Expected power over time. */
+  /** Solar production forecast. Expected power over time. Adjusted to real production data if enabled. */
   solar?: TimeseriesEntry[];
   /** Solar production forecast per day. */
   solarDetails?: SolarDetails;
