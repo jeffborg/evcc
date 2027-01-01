@@ -992,6 +992,12 @@ func coarsenHorizon(req *optimizer.OptimizationInput, details *requestDetails, a
 	for i := range details.DemandDetails {
 		details.DemandDetails[i].Values = sum(details.DemandDetails[i].Values)
 	}
+	// a single fallback slot distorts the averaged price of its whole group
+	if missing := details.GridForecastMissing; missing != nil {
+		details.GridForecastMissing = lo.Map(starts, func(s, g int) bool {
+			return slices.Contains(missing[s:ends[g]], true)
+		})
+	}
 	details.Timestamps = lo.Map(starts, func(s, _ int) time.Time { return ts[s] })
 }
 

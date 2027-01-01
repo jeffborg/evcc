@@ -2,6 +2,7 @@ import { shallowMount, config } from "@vue/test-utils";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import Optimize from "./Optimize.vue";
 import PlanExplanation from "../components/Optimize/PlanExplanation.vue";
+import PriceChart from "../components/Optimize/PriceChart.vue";
 import store from "@/store";
 
 vi.mock("@/api", () => ({ default: { post: vi.fn(), get: vi.fn() } }));
@@ -21,6 +22,7 @@ function evopt(hosted: boolean) {
       timestamp: ["2026-11-12T00:00:00Z", "2026-11-12T00:15:00Z"],
       batteryDetails: [],
       demandDetails: [],
+      gridForecastMissing: [false, true],
     },
   };
 }
@@ -33,6 +35,16 @@ function clearState() {
 afterEach(clearState);
 
 describe("optimize view", () => {
+  // regression: an upstream rewrite dropped the prop, drawing the fallback price again
+  test("tells the price chart which grid prices are made up", () => {
+    store.update({ optimizer: true, evopt: evopt(false) } as any);
+
+    // the chart sits in the card's slot
+    const global = { stubs: { Card: false } };
+    const chart = shallowMount(Optimize, { global }).findComponent(PriceChart);
+    expect(chart.props("gridForecastMissing")).toEqual([false, true]);
+  });
+
   // regression: upstream gates the explain card on `evopt.hosted`, which is false
   // for a custom OPTIMIZER_URI. This fork's self-hosted optimizer implements
   // /optimize/explain, so the card must render regardless - an upstream sync that
