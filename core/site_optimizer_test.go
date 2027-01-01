@@ -927,6 +927,29 @@ func TestCoarsenHorizon(t *testing.T) {
 	assert.InDelta(t, float32(4*47), lo.Sum(short.TimeSeries.Gt), 0.1)
 }
 
+func TestCoarsenHorizonGridForecastMissing(t *testing.T) {
+	now := time.Date(2025, 1, 1, 7, 23, 0, 0, time.Local)
+	minLen := 1 + 4*60
+	dt := timeSteps(minLen, now)
+
+	zero := make([]float32, minLen)
+	missing := make([]bool, minLen)
+	missing[10] = true  // quarter slot
+	missing[200] = true // second quarter of the 09:00 hour on Jan 3rd
+	req := optimizer.OptimizationInput{
+		TimeSeries: optimizer.TimeSeries{Dt: dt, Gt: zero, Ft: zero, PN: zero, PE: zero},
+	}
+	details := requestDetails{Timestamps: asTimestamps(dt, now), GridForecastMissing: missing}
+
+	coarsenHorizon(&req, &details, defaultCoarseSlotsAfter)
+
+	// the mask stays aligned with the prices, one fallback slot flags its whole hour
+	require.Len(t, details.GridForecastMissing, len(req.TimeSeries.PN))
+	for i, m := range details.GridForecastMissing {
+		assert.Equal(t, i == 10 || i == 196, m, "slot %d", i)
+	}
+}
+
 func TestCoarsenHorizonCap(t *testing.T) {
 	now := time.Date(2025, 1, 1, 7, 23, 0, 0, time.Local)
 	minLen := 1 + 4*60

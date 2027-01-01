@@ -1,4 +1,5 @@
 import { boundarySeries, hoverDot, xAxisLabelStyle } from "../Forecast/echarts";
+import { slotStarts } from "../Energy/subPanel";
 import type { DemandDetail } from "@/types/evcc";
 import { timeKey, dateParts } from "@/utils/time";
 
@@ -73,6 +74,20 @@ export function splitSlots(values: number[], parents: number[]): number[] {
   const count: number[] = [];
   for (const p of parents) count[p] = (count[p] ?? 0) + 1;
   return parents.map((p) => (values[p] ?? 0) / (count[p] ?? 1));
+}
+
+// points of a stepped line on the slot boundaries. Unlike plain slot starts, a slot before
+// a gap gets a closing point, otherwise its own step would be missing
+export function steppedSlots(values: (number | null)[]): [number, number | null][] {
+  return slotStarts(values).flatMap(([x, v], i) => {
+    const prev = values[i - 1] ?? null;
+    return v === null && prev !== null
+      ? [
+          [x, prev],
+          [x, null],
+        ]
+      : [[x, v]];
+  });
 }
 
 export function formatSlotRange(times: number[], dt: number[], index: number): string {

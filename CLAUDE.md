@@ -89,6 +89,11 @@ With a band > 0 the (non-optimizer) planner follows its slots strictly and softe
   battery config card.
 - **`robustPriceMax`** price-spike clipping in the forecast price chart
   (`assets/js/utils/robustPriceMax.ts`, used by `Forecast/PriceChart.vue`).
+- **No fallback price in the Optimize price chart.** `Optimize/PriceChart.vue` leaves a gap where
+  `gridForecastMissing` flags a slot filled with `plannerRateFallback` ($20, made up); real
+  spikes clip at `PRICE_SPIKE_CLIP` like the forecast chart. `coarsenHorizon` merges the mask
+  with the slots. Guarded by `Optimize/PriceChart.test.ts` and `Optimize.test.ts`. **Upstream
+  rewrites of this chart have dropped it before - re-check on a sync.**
 - **Plan explanation shown for the self-hosted optimizer.** Upstream hides the
   `Optimize/PlanExplanation.vue` card behind `v-if="evopt.hosted"` (added upstream
   2026-10-24, "hide explain for self-hosted optimizer"), where `hosted` is
