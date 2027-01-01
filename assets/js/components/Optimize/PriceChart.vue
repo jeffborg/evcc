@@ -18,14 +18,29 @@ import {
 	tooltipTable,
 	lineDefaults,
 } from "../Forecast/echarts";
-import { slotStarts } from "../Energy/subPanel";
 import type { CURRENCY } from "@/types/evcc";
 import formatter from "@/mixins/formatter";
 import slotChart from "./slotChart";
 import colors, { lighterColor, setAlpha } from "@/colors";
 import LegendList from "../Sessions/LegendList.vue";
 import type { Legend } from "../Sessions/types";
-import { slotXAxis, dayBoundarySeries, formatSlotRange } from "./chart";
+import { slotXAxis, dayBoundarySeries, formatSlotRange, steppedSlots } from "./chart";
+import { robustPriceMax, PRICE_SPIKE_CLIP } from "@/utils/robustPriceMax";
+
+interface PriceLine {
+	label: string;
+	color: string;
+	data: (number | null)[]; // null: no price known
+}
+
+function dangerColor(): string {
+	const style = getComputedStyle(document.documentElement);
+	return style.getPropertyValue("--bs-danger").trim() || "#dc3545";
+}
+
+function knownPrices(line: PriceLine): number[] {
+	return line.data.filter((v) => v !== null);
+}
 
 export default defineComponent({
 	name: "PriceChart",
@@ -36,14 +51,28 @@ export default defineComponent({
 			type: String as PropType<CURRENCY>,
 			required: true,
 		},
+		// fork: request slots without a planner price, filled with a made-up fallback rate
+		gridForecastMissing: {
+			type: Array as PropType<boolean[]>,
+			default: () => [],
+		},
 	},
 	computed: {
-		lines(): { label: string; color: string; data: number[] }[] {
+		lines(): PriceLine[] {
 			const ts = this.evopt.req.time_series;
+			const gridImport = this.perKWh(ts.p_N).map((price, i) =>
+				this.gridForecastMissing[this.parents[i]!] ? null : price
+			);
 			return [
-				{ label: "Grid Import", color: colors.price || "", data: this.perKWh(ts.p_N) },
+				{ label: "Grid Import", color: colors.price || "", data: gridImport },
 				{ label: "Grid Export", color: colors.export || "", data: this.perKWh(ts.p_E) },
 			];
+		},
+		// axis ceiling when a real price spikes, same rule as the price forecast
+		spikeCap(): number | undefined {
+			const prices = this.lines.flatMap(knownPrices);
+			const max = robustPriceMax(prices, { threshold: PRICE_SPIKE_CLIP });
+			return prices.some((p) => p > max) ? max : undefined;
 		},
 		chartOption(): Record<string, unknown> {
 			return {
@@ -62,6 +91,8 @@ export default defineComponent({
 				xAxis: [slotXAxis(this.times, this.weekdayShort), boundaryAxis(this.times.length)],
 				yAxis: forecastYAxis({
 					min: (range: { min: number }) => Math.min(0, range.min),
+					// null resets a previous cap, echarts merges options
+					max: this.spikeCap ?? null,
 					position: "right",
 					splitNumber: 3,
 					name: this.pricePerKWhUnit(this.currency, true),
@@ -71,20 +102,29 @@ export default defineComponent({
 						formatter: this.fmtTick,
 					},
 				}),
-				series: [dayBoundarySeries(this.times), ...this.lines.flatMap(this.lineSeries)],
+				series: [
+					dayBoundarySeries(this.times),
+					...this.lines.flatMap(this.lineSeries),
+					this.spikeMarkers(),
+				],
 			};
 		},
 		legends(): Legend[] {
-			return this.lines.map((line) => ({
-				label: line.label,
-				color: line.color,
-				value: this.fmtPriceRange(
-					Math.min(...line.data),
-					Math.max(...line.data),
-					this.currency
-				),
-				type: "line",
-			}));
+			return this.lines.map((line) => {
+				const prices = knownPrices(line);
+				return {
+					label: line.label,
+					color: line.color,
+					value: prices.length
+						? this.fmtPriceRange(
+								Math.min(...prices),
+								Math.max(...prices),
+								this.currency
+							)
+						: "",
+					type: "line",
+				};
+			});
 		},
 	},
 	methods: {
@@ -98,7 +138,7 @@ export default defineComponent({
 			return this.parents.map((p) => (prices[p] ?? 0) * 1000);
 		},
 		// stepped line with a glow fading out below, like the price forecast
-		lineSeries(line: { label: string; color: string; data: number[] }) {
+		lineSeries(line: PriceLine) {
 			const transparent = setAlpha(line.color, "00") || line.color;
 			return [
 				{
@@ -106,7 +146,7 @@ export default defineComponent({
 					xAxisIndex: 1,
 					// a price holds for its whole slot, until the next slot's start
 					step: "end",
-					data: slotStarts(line.data),
+					data: steppedSlots(line.data),
 					symbol: "none",
 					silent: true,
 					lineStyle: { color: line.color, ...lineDefaults },
@@ -131,14 +171,36 @@ export default defineComponent({
 				},
 			];
 		},
+		// dots at the axis ceiling flag clipped prices, like the price forecast. Always present:
+		// echarts merges options and would keep the dots of a removed series
+		spikeMarkers() {
+			const cap = this.spikeCap;
+			const clipped = this.lines.flatMap((line) =>
+				line.data.flatMap((v, i) =>
+					cap !== undefined && v !== null && v > cap ? [[i, cap]] : []
+				)
+			);
+			return {
+				type: "scatter",
+				// the boundary axis doesn't trigger the tooltip
+				xAxisIndex: 1,
+				symbol: "circle",
+				symbolSize: 6,
+				silent: true,
+				z: 5,
+				data: clipped,
+				itemStyle: { color: dangerColor() },
+			};
+		},
 		tooltipFormatter(
-			params: { dataIndex: number; seriesName?: string; value?: number }[]
+			params: { dataIndex: number; seriesName?: string; value?: number | null }[]
 		): string {
 			const first = params[0];
 			if (!first) return "";
 			const rows = params.map((p) => ({
 				name: p.seriesName,
-				values: [this.fmtPricePerKWh(p.value, this.currency)],
+				// no price known
+				values: [p.value == null ? "-" : this.fmtPricePerKWh(p.value, this.currency)],
 			}));
 			return tooltipTable(formatSlotRange(this.times, this.dt, first.dataIndex), rows);
 		},

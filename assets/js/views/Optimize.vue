@@ -67,6 +67,7 @@
 						<PriceChart
 							:evopt="evopt"
 							:timestamp="evopt.details.timestamp[0]"
+							:grid-forecast-missing="evopt.details.gridForecastMissing"
 							:currency="currency"
 							:hover-x="hoverX"
 							@hover="setHoverX"
