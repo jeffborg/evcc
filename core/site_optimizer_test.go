@@ -927,6 +927,26 @@ func TestCoarsenHorizon(t *testing.T) {
 	assert.InDelta(t, float32(4*47), lo.Sum(short.TimeSeries.Gt), 0.1)
 }
 
+func TestCoarsenHorizonConstantPrice(t *testing.T) {
+	now := time.Date(2025, 1, 1, 7, 14, 32, 0, time.Local) // first slot is 28s
+	minLen := 1 + 4*60
+	dt := timeSteps(minLen, now)
+
+	series := func(v float32) []float32 { return lo.RepeatBy(minLen, func(int) float32 { return v }) }
+	req := optimizer.OptimizationInput{
+		TimeSeries: optimizer.TimeSeries{Dt: dt, PN: series(0.00032), PE: series(0.00008)},
+	}
+	details := requestDetails{Timestamps: asTimestamps(dt, now)}
+
+	coarsenHorizon(&req, &details, defaultCoarseSlotsAfter)
+	res := req.TimeSeries
+
+	require.Less(t, len(res.Dt), minLen)
+	require.Equal(t, 28, res.Dt[0])
+	assert.Equal(t, []float32{0.00032}, lo.Uniq(res.PN))
+	assert.Equal(t, []float32{0.00008}, lo.Uniq(res.PE))
+}
+
 func TestCoarsenHorizonGridForecastMissing(t *testing.T) {
 	now := time.Date(2025, 1, 1, 7, 23, 0, 0, time.Local)
 	minLen := 1 + 4*60
@@ -1226,10 +1246,12 @@ func TestBatteryRequestGridModes(t *testing.T) {
 
 	site := &Site{log: util.NewLogger("foo"), batteryGridDischarge: true}
 	capacity, soc := 10.0, 50.0
-	m := types.Measurement{Capacity: &capacity, Soc: &soc}
+	m := types.Measurement{Capacity: &capacity, Soc: &soc, Efficiency: new(0.81)}
 
 	req, _ := site.batteryRequest(newBatteryDevice(t, api.BatteryNormal, api.BatteryHoldDischarge, api.BatteryCharge), m, nil, 8, 15*time.Minute, nil)
 	assert.True(t, req.ChargeFromGrid)
+	assert.InDelta(t, 0.9, req.EtaC, 1e-6, "round trip efficiency is split evenly")
+	assert.InDelta(t, 0.9, req.EtaD, 1e-6)
 	assert.False(t, req.DischargeToGrid, "grid discharge opt-in must not apply to a battery without discharge mode")
 
 	req, _ = site.batteryRequest(newBatteryDevice(t, api.BatteryNormal, api.BatteryDischarge), m, nil, 8, 15*time.Minute, nil)
@@ -1534,7 +1556,10 @@ func TestOptimizerChargingStrategy(t *testing.T) {
 }
 
 func TestEndOfHorizonValue(t *testing.T) {
-	const eta = 0.9
+	const (
+		eta   = 0.9
+		later = 0.4
+	)
 
 	for _, tc := range []struct {
 		name      string
@@ -1542,14 +1567,43 @@ func TestEndOfHorizonValue(t *testing.T) {
 		canExport bool
 		want      float32
 	}{
-		{"battery, export below import", 0.3, 0.08, true, 0.3 * eta * 0.99},
-		{"battery, export above import", 0.3, 0.33, true, 0.33 / eta * 1.01},
+		{"battery, export below import", 0.3, 0.08, true, later * eta * 0.99},
+		{"battery, export above later", 0.3, 0.45, true, 0.45 / eta * 1.01},
 		{"vehicle, export below import", 0.3, 0.08, false, 0.3 * eta * 0.99},
 		{"vehicle, export above import", 0.3, 0.33, false, 0.3 * eta * 0.99},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := endOfHorizonValue([]float32{tc.pN, 2 * tc.pN}, []float32{tc.pE, 2 * tc.pE}, eta, tc.canExport)
+			got := endOfHorizonValue([]float32{tc.pN, 2 * tc.pN}, []float32{tc.pE, 2 * tc.pE}, later, eta, tc.canExport)
 			assert.InDelta(t, tc.want, got, 1e-6)
+		})
+	}
+}
+
+func TestPriceBeyondHorizon(t *testing.T) {
+	const day = 96
+
+	// one price per day: 0.1, 0.2, 0.3, with a peak in the last quarter of the day
+	grid := make(api.Rates, 3*day)
+	for i := range grid {
+		grid[i].Value = float64(1+i/day) / 10
+		if i%day >= day*3/4 {
+			grid[i].Value++
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		known  int
+		minLen int
+		want   float32
+	}{
+		{"short horizon, nothing beyond", 80, 80, 0.1e-3},
+		{"last day of the horizon", 2 * day, 2 * day, 0.2e-3},
+		{"day after the horizon", 3 * day, day, 0.2e-3},
+		{"less than a day beyond", day + 80, day, 0.2e-3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.InDelta(t, tc.want, priceBeyondHorizon(grid[:tc.known], tc.minLen), 1e-9)
 		})
 	}
 }
@@ -1671,28 +1725,30 @@ func TestBatteryRequestDischargeToGrid(t *testing.T) {
 }
 
 func TestOptimizerPA(t *testing.T) {
+	const later = 0.20
+
 	t.Run("automatic", func(t *testing.T) {
 		site := new(Site)
-		// grid min 0.10 -> 0.10*eta*0.99 = 0.0891 beats export floor 0.02/eta*1.01
-		assert.InDelta(t, 0.0891, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.05, 0.02}, eta, true), 1e-6)
+		// later 0.20 -> 0.20*eta*0.99 = 0.1782 beats export floor 0.02/eta*1.01
+		assert.InDelta(t, 0.1782, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.05, 0.02}, later, eta, true), 1e-6)
 	})
 
 	t.Run("export floor", func(t *testing.T) {
 		site := new(Site)
-		// export min 0.30 -> 0.30/eta*1.01 = 0.33667 beats grid 0.10*eta*0.99 = 0.0891
-		assert.InDelta(t, 0.30/eta*1.01, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.40, 0.30}, eta, true), 1e-6)
+		// export min 0.30 -> 0.30/eta*1.01 = 0.33667 beats later 0.20*eta*0.99 = 0.1782
+		assert.InDelta(t, 0.30/eta*1.01, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.40, 0.30}, later, eta, true), 1e-6)
 	})
 
 	t.Run("vehicle ignores export floor", func(t *testing.T) {
 		site := new(Site)
-		// export min 0.30 would beat the grid floor, but a vehicle cannot export
-		assert.InDelta(t, 0.0891, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.40, 0.30}, eta, false), 1e-6)
+		// vehicles use the grid min 0.10, neither the later price nor the export floor
+		assert.InDelta(t, 0.0891, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.40, 0.30}, later, eta, false), 1e-6)
 	})
 
 	t.Run("manual override", func(t *testing.T) {
 		manual := 0.33
 		site := &Site{optimizerManualPA: &manual}
-		assert.InDelta(t, 0.00033, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.05, 0.02}, eta, true), 1e-9)
+		assert.InDelta(t, 0.00033, site.optimizerPA([]float32{0.25, 0.10}, []float32{0.05, 0.02}, later, eta, true), 1e-9)
 	})
 }
 

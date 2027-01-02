@@ -25,7 +25,9 @@ Upstream now ships its own optimizer; the fork layers these on top of it:
   derived from `site.circuit.GetMaxPower()` — that returns the Amber *max-demand* value, not
   the connection limit.
 - **Manual PA override** — `optimizerManualPA` field + `optimizerPA()`; a manual value
-  (currency/kWh) wins over the derived `min(pN)·η·0.99`.
+  (currency/kWh) wins over upstream's `endOfHorizonValue`. Its later price
+  (`priceBeyondHorizon`) is fed the raw planner rates, not the padded grid, so
+  `plannerRateFallback` cannot skew it.
 - **Recurring per-weekday battery SoC reserve goals** — `batteryOptimizerSocGoals`
   (`[]api.RepeatingPlan`), applied by `applyBatterySocGoals`/`batterySocGoalSlots` into
   `bat.SGoal`, weekday-filtered, goal time interpreted in the site time zone (`time.Local`, set from
