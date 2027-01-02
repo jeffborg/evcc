@@ -67,6 +67,7 @@
 						<PriceChart
 							:evopt="evopt"
 							:timestamp="evopt.details.timestamp[0]"
+							:grid-forecast-missing="evopt.details.gridForecastMissing"
 							:currency="currency"
 							:hover-x="hoverX"
 							@hover="setHoverX"
@@ -85,8 +86,10 @@
 					</Card>
 
 					<!-- a new explanation remounts the card, which starts a new vote -->
+					<!-- fork: no `v-if="evopt.hosted"` gate - upstream hides explain for a
+					     custom OPTIMIZER_URI, but this fork's self-hosted optimizer serves
+					     /optimize/explain itself. Guarded by Optimize.test.ts. -->
 					<PlanExplanation
-						v-if="evopt.hosted"
 						:key="explained?.created"
 						class="mb-4"
 						:sponsor="isSponsor"
